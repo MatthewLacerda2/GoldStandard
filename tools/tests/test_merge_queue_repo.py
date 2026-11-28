@@ -206,6 +206,50 @@ class Clone(unittest.TestCase):
         self.assertIn("uncommitted", after.worktrees({"branch": "feat"})[0])
         self.assertTrue((wt / "new.txt").exists())
 
+    def test_an_ignored_file_is_work_unless_a_gate_rebuilds_it(self) -> None:
+        wt, after = self.worktree_on_merged_feat()
+        exclude = self.work / ".git" / "info" / "exclude"
+        exclude.write_text(".env\nnotes/\nnode_modules/\n__pycache__/\n.venv/\n")
+        for rebuilt in ("node_modules/pkg/index.js", "app/__pycache__/m.pyc", ".venv/bin/py"):
+            (wt / rebuilt).parent.mkdir(parents=True, exist_ok=True)
+            (wt / rebuilt).write_text("written again by an install or a gate\n")
+        (wt / ".env").write_text("SECRET=only here\n")
+        for n in range(4):
+            (wt / "notes").mkdir(exist_ok=True)
+            (wt / "notes" / f"{n}.md").write_text("kept by the coder\n")
+        line = after.worktrees({"branch": "feat"})[0]
+        self.assertIn("ignores and cannot give back: `.env`, `notes/`", line)
+        self.assertNotIn("node_modules", line)
+        self.assertTrue((wt / ".env").exists())
+        (wt / ".env").unlink()
+        shutil.rmtree(wt / "notes")
+        lines = after.worktrees({"branch": "feat"})
+        self.assertIn("removed", lines[0])  # what is rebuilt for free keeps nothing
+        self.assertFalse(wt.exists())
+
+    def test_the_paths_that_keep_a_worktree_are_named_then_counted(self) -> None:
+        wt, after = self.worktree_on_merged_feat()
+        for n in range(5):
+            (wt / f"new{n}.txt").write_text("nobody committed this yet\n")
+        line = after.worktrees({"branch": "feat"})[0]
+        self.assertIn("uncommitted changes: `new0.txt`, `new1.txt`, `new2.txt` and 2 more", line)
+
+    def test_a_remote_branch_that_moved_after_the_merge_is_left(self) -> None:
+        merged = self.branch("feat", "b.txt", "new\n")
+        git(self.work, "checkout", "-q", "feat")
+        fix = self.commit("b.txt", "the fix pushed while GitHub settled\n", "fix")
+        git(self.work, "push", "-q", "origin", "HEAD:feat")
+        git(self.work, "checkout", "-q", "--detach", "origin/main")
+        after = aftermath.Aftermath(hub=None, root=str(self.work), dry=False)
+        line = after.branch({"branch": "feat", "head": merged})[0]
+        self.assertIn(f"left: it moved to {fix[:7]} after {merged[:7]} merged", line)
+        self.assertEqual(git(self.origin, "rev-parse", "feat"), fix)
+        self.assertEqual(
+            after.branch({"branch": "feat", "head": fix}), ["remote branch `feat` deleted."]
+        )
+        self.assertEqual(git(self.origin, "branch", "--list", "feat"), "")
+        self.assertIn("already gone", after.branch({"branch": "feat", "head": fix})[0])
+
     def test_a_worktree_gone_from_disk_is_said_not_crashed_on(self) -> None:
         wt, after = self.worktree_on_merged_feat()
         shutil.rmtree(wt)
