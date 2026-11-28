@@ -93,8 +93,6 @@ KEYWORD = re.compile(
 )
 # `gh api` saying GitHub answered that the path is not there (or not valid).
 NOT_THERE = re.compile(r"\(HTTP (?:404|410|422)\)")
-# `gh`'s exit status when it has no credentials at all (`gh help exit-codes`).
-GH_NO_LOGIN = 4
 TEST_NAME = re.compile(r"^test_.*\.py$|\.test\.tsx?$")
 # Which runner a test file's top-level folder runs it with, and from where.
 RUNNERS = {
@@ -217,7 +215,7 @@ def unanswered(code: int, said: str) -> str | None:
     (`tools/merge_queue/talk.py`)."""
     if NOT_THERE.search(said):
         return None
-    if code == GH_NO_LOGIN or auth(said):
+    if code == 4 or auth(said):  # 4: no credentials at all (`gh help exit-codes`)
         return "`gh` has no credentials GitHub accepts: run `gh auth status`, then `gh auth login`."
     if rate_limited(said):
         return "GitHub's rate limit: retry later."
@@ -235,8 +233,7 @@ def gh(path: str) -> dict:
     done = subprocess.run(("gh", "api", path), text=True, capture_output=True)
     if done.returncode:
         said = done.stderr.strip() or done.stdout.strip()
-        why = unanswered(done.returncode, said)
-        if why:
+        if why := unanswered(done.returncode, said):
             raise Unanswered(f"`gh api {path}`: {said}\n{why}")
         raise LookupError(f"`gh api {path}`: {said}")
     return json.loads(done.stdout)
