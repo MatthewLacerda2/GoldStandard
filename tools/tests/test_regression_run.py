@@ -217,11 +217,14 @@ class Plan(ScratchRepository):
     def test_a_call_github_did_not_answer_blames_no_number(self) -> None:
         self.fix()
 
-        def gh(path: str) -> dict:
-            raise regression.Unanswered(f"`gh api {path}`: gh: Bad credentials (HTTP 401)")
+        real = subprocess.run
+        refused = subprocess.CompletedProcess(("gh",), 1, "", "gh: Bad credentials (HTTP 401)")
+
+        def run(argv, *args, **kwargs):
+            return refused if argv[0] == "gh" else real(argv, *args, **kwargs)
 
         out = io.StringIO()
-        with mock.patch.object(regression, "gh", gh), redirect_stdout(out):
+        with mock.patch.object(subprocess, "run", run), redirect_stdout(out):
             code, found = regression.plan(self.root, {"body": "Closes #1"}, "o/r", self.base)
         self.assertEqual((code, found), (1, []))
         self.assertIn("Bad credentials", out.getvalue())

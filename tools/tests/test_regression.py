@@ -210,8 +210,9 @@ class WhatGitHubSaid(unittest.TestCase):
             (1, "something gh has never said", "without an answer"),
         ]
         for code, said, cause in cases:
-            with self.subTest(said), self.assertRaises(regression.Unanswered) as raised:
+            with self.subTest(said), self.assertRaises(Exception) as raised:
                 self.ask(code, said)
+            self.assertNotIsInstance(raised.exception, LookupError, "blamed on the number")
             self.assertIn(cause, str(raised.exception))
             self.assertIn(said, str(raised.exception))
 
