@@ -56,6 +56,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 if __package__:
+    from tools.merge_queue.talk import TRANSPORT_STATUS, auth, rate_limited, transport
     from tools.regression_names import changed_tests
     from tools.regression_runners import (
         BROKEN,
@@ -67,6 +68,7 @@ if __package__:
         run_target,
     )
 else:  # run as a script: its own folder is on the path
+    from merge_queue.talk import TRANSPORT_STATUS, auth, rate_limited, transport
     from regression_names import changed_tests
     from regression_runners import (
         BROKEN,
@@ -89,6 +91,10 @@ KEYWORD = re.compile(
     r"(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/|([\w.-]+/[\w.-]+)?#)(\d+)\b",
     re.IGNORECASE,
 )
+# `gh api` saying GitHub answered that the path is not there (or not valid).
+NOT_THERE = re.compile(r"\(HTTP (?:404|410|422)\)")
+# `gh`'s exit status when it has no credentials at all (`gh help exit-codes`).
+GH_NO_LOGIN = 4
 TEST_NAME = re.compile(r"^test_.*\.py$|\.test\.tsx?$")
 # Which runner a test file's top-level folder runs it with, and from where.
 RUNNERS = {
@@ -199,12 +205,40 @@ def git(*argv: str, cwd: Path) -> str:
     ).stdout
 
 
+class Unanswered(Exception):
+    """A `gh api` call GitHub gave no answer to: the network, the credentials
+    or GitHub itself failed, so nothing is known about the path."""
+
+
+def unanswered(code: int, said: str) -> str | None:
+    """Why a failed `gh api` call is no answer about its path, and what to do;
+    `None` when GitHub answered that the path is not there (a 404, a 410, a
+    422). The failures are read the way the merge queue reads them
+    (`tools/merge_queue/talk.py`)."""
+    if NOT_THERE.search(said):
+        return None
+    if code == GH_NO_LOGIN or auth(said):
+        return "`gh` has no credentials GitHub accepts: run `gh auth status`, then `gh auth login`."
+    if rate_limited(said):
+        return "GitHub's rate limit: retry later."
+    if TRANSPORT_STATUS.search(said):
+        return "GitHub's own error: retry later (https://www.githubstatus.com)."
+    if transport(said):
+        return "GitHub could not be reached: check the network, then retry."
+    return "`gh` failed without an answer from GitHub: see its message."
+
+
 def gh(path: str) -> dict:
     """One GitHub REST answer (`gh api`, never GraphQL); `LookupError` when
-    there is none, such as an issue number that does not exist."""
+    GitHub says there is none, such as an issue number that does not exist,
+    and `Unanswered` when it gave no answer at all."""
     done = subprocess.run(("gh", "api", path), text=True, capture_output=True)
     if done.returncode:
-        raise LookupError(f"`gh api {path}`: {done.stderr.strip() or done.stdout.strip()}")
+        said = done.stderr.strip() or done.stdout.strip()
+        why = unanswered(done.returncode, said)
+        if why:
+            raise Unanswered(f"`gh api {path}`: {said}\n{why}")
+        raise LookupError(f"`gh api {path}`: {said}")
     return json.loads(done.stdout)
 
 
@@ -296,6 +330,9 @@ def plan(head: Path, pull: dict, repo: str, base: str) -> tuple[int, list[Target
     except LookupError as unread:
         why = f"an issue it closes cannot be read ({unread}): check each closing keyword's number."
         print("\n".join(["Refused:", why, HOW]))
+        return 1, []
+    except Unanswered as unread:
+        print(f"Refused: an issue it closes cannot be read, so nothing is judged.\n{unread}")
         return 1, []
     present = committed(head)
     found = targets(changed(head, base), present.__contains__)
@@ -472,4 +509,7 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Unanswered as unread:  # the repository or the pull request, before `plan`
+        sys.exit(f"Refused: GitHub did not answer, so nothing is judged.\n{unread}")

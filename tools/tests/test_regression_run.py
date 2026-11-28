@@ -214,6 +214,19 @@ class Plan(ScratchRepository):
         self.fix()
         self.assertEqual(self.plan("Closes #2", ["fix"])[0], 1)
 
+    def test_a_call_github_did_not_answer_blames_no_number(self) -> None:
+        self.fix()
+
+        def gh(path: str) -> dict:
+            raise regression.Unanswered(f"`gh api {path}`: gh: Bad credentials (HTTP 401)")
+
+        out = io.StringIO()
+        with mock.patch.object(regression, "gh", gh), redirect_stdout(out):
+            code, found = regression.plan(self.root, {"body": "Closes #1"}, "o/r", self.base)
+        self.assertEqual((code, found), (1, []))
+        self.assertIn("Bad credentials", out.getvalue())
+        self.assertNotIn("number", out.getvalue())
+
     def test_plan_writes_every_output_the_job_reads(self) -> None:
         self.fix()
         output = self.plan("Closes #1", ["fix"])[2]
