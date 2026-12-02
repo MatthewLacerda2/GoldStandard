@@ -213,7 +213,9 @@ to be read cold (`CLAUDE.md`, *Issues*). Beyond that:
 - Start it with a **description that names its issue** (`#<n> <what it does>`):
   `make claude-usage` ties an agent's tokens to a pull request by that number.
 - Tell it which gate to run — the layer target while working, `make check` before
-  the pull request goes ready — and point it at `ci-merge` for the rest.
+  the pull request goes ready — and point it at `ci-merge` for the rest. When a
+  review trigger hits, ready waits for the review to be answered (`ci-merge`,
+  *The merge, one branch at a time*): say so, or the coder readies it first.
 - Tell it **not** to merge or label `queue` — merging belongs to the queue the
   batch's session feeds.
 - Tell it **not** to review its own pull request. When a trigger hits, the

@@ -166,11 +166,13 @@ merges on its own.
   head. Run `independent-review` on what was pushed since, then post a record
   naming the new head. A rebase that resolved nothing needs nothing: the queue
   replays the reviewed change onto the new base, and an identical tree counts.
-- **What it closes**, in the description or in a commit message (the merge
-  commit keeps them, and `fixes #N` there closes #N too): an issue labelled
+- **What it closes**, in the description, the title or a commit message (the
+  merge commit keeps them, and `fixes #N` there closes #N too): an issue labelled
   `planning` or `human`, a number that is a pull request or a closed issue, or
-  a branch `N-…` whose description does not name #N. A description is an edit
-  away, a commit message a reworded commit; a stage label only the user removes.
+  a branch `N-…` whose description does not name #N. A keyword counts wherever
+  it stands, a quoted example included, so an example is written `#N`, never a
+  real number. A description or title is an edit away, a commit message a
+  reworded commit; a stage label only the user removes.
 - **`` `main` is red: ``** is not a hand-back but a hold: a merge broke `main`
   (two green branches, red together). It is judged per job, since a push run
   skips the layers it did not touch: a later docs-only merge's green `CI ok`
