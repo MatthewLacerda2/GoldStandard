@@ -31,7 +31,7 @@ Only a test body's failure counts: pytest's setup errors (no database) are
 broken, not failed. A run past `TIMEOUT` has failed: a hung test is the bug
 showing, and its whole process group is killed.
 
-Pure but for `call`, `install`, `run_target` and `drop_database`.
+Pure but for `call`, `kill`, `install`, `run_target` and `drop_database`.
 """
 
 from __future__ import annotations
@@ -228,7 +228,10 @@ def js_escape(name: str) -> str:
 def call(argv: list[str], cwd: Path, env: dict[str, str]) -> int | None:
     """Run `argv`, then print its output; `None` when it timed out. It runs in
     a session of its own, so a timeout kills what it started too (vitest's
-    workers under bun, say), not just the process itself."""
+    workers under bun, say), not just the process itself. That session also
+    keeps a Ctrl-C at the terminal from reaching it, so any other way out of
+    the wait (an interrupt, CI's SIGTERM, any error) kills it too, and goes on
+    out."""
     proc = subprocess.Popen(
         argv,
         cwd=cwd,
@@ -241,12 +244,23 @@ def call(argv: list[str], cwd: Path, env: dict[str, str]) -> int | None:
     try:
         out, _ = proc.communicate(timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
-        os.killpg(proc.pid, signal.SIGKILL)
+        kill(proc)
         out, _ = proc.communicate()
         print(out, f"timed out after {TIMEOUT}s", sep="\n", flush=True)
         return None
+    except BaseException:
+        kill(proc)
+        raise
     print(out, flush=True)
     return proc.returncode
+
+
+def kill(proc: subprocess.Popen) -> None:
+    """Kill `proc`'s whole process group, which may have exited already."""
+    try:
+        os.killpg(proc.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
 
 
 def install(base: Path, bun: str) -> bool:
