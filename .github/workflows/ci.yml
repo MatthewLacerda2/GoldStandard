@@ -13,7 +13,7 @@ name: CI
 # heavy. `tools` runs on every change: it is seconds of stdlib Python and
 # ruff, and it is where checks that read the docs belong (the docs lint).
 # `regression` runs on every pull request and decides for itself: it reads
-# the description, and is seconds when no regression test is owed.
+# what the pull request closes, and is seconds when no regression test is owed.
 #
 # A job added to this file is gated only once it is listed under `CI ok`'s
 # `needs:`. `tools/tests/test_ci_workflow.py` fails until it is.
@@ -26,8 +26,11 @@ name: CI
 # leaving it out fails open: a draft marked ready with no new push would never
 # get a run, and its skipped checks would read as passing. `edited` is left
 # out, since every title or body edit would re-run CI. The cost is that
-# retargeting a pull request's base, or editing a description `regression`
-# reads, brings no new run; push a commit, or close and reopen it, to get one.
+# retargeting a pull request's base brings no new run; push a commit, or close
+# and reopen it, to get one. An edit that changes what `regression` owes (a
+# description or title, `fix` put on an issue) brings none either: the job
+# records what it judged, and the merge queue re-runs it before a merge when
+# that is no longer what the pull request closes.
 on:
   push:
     branches: [main]
@@ -166,16 +169,18 @@ jobs:
       - name: Run frontend gates
         run: make frontend
 
-  # Whether a bug fix carries a test that fails without it: `plan` reads the
-  # pull request's description, and when it closes an issue labelled `fix`,
-  # `run` lays the changed tests over the base (`HEAD^1`) and needs one to fail
-  # there (`tools/regression.py`; `make regression PR=N` is its local twin).
-  # Only the layers whose tests it runs are set up, and nothing when no test
-  # is owed. The description is read over REST when the job runs, not from the
-  # event: editing it starts no run, but re-running this job, a push, or
-  # closing and reopening the pull request reads the edit. Pushes to `main`
-  # skip it: they have no description to read, and the pull request that
-  # brought them was checked.
+  # Whether a bug fix carries a test that fails without it: `plan` reads what
+  # the pull request closes (its description, title and commit messages), and
+  # when that is an issue labelled `fix`, `run` lays the changed tests over the
+  # base (`HEAD^1`) and needs one to fail there (`tools/regression.py`;
+  # `make regression PR=N` is its local twin). Only the layers whose tests it
+  # runs are set up, and nothing when no test is owed. It is read over REST
+  # when the job runs, not from the event, and `plan` records what it read on
+  # the job's check run (a `regression reading` notice). An edit starts no run,
+  # so before it merges a pull request the queue (`tools/merge_queue/owed.py`)
+  # reads what it closes again and re-runs this job when the record no longer
+  # says that. Pushes to `main` skip it: the pull request that brought them was
+  # checked.
   regression:
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest
@@ -197,8 +202,10 @@ jobs:
 
       - name: Does this pull request owe a regression test?
         id: plan
-        # The token reads the description and the issues; the later step,
-        # which runs the pull request's test code, gets none.
+        # This step runs the pull request's own Makefile and
+        # tools/regression.py with the token, which can only read (the job's
+        # `permissions:`): the pull request, its commits, the issues it closes.
+        # The later step, which runs the pull request's test code, gets none.
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
