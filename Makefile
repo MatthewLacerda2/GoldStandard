@@ -261,7 +261,8 @@ tools-fix: tools-ruff
 # ---------------------------------------------------------------------------
 # A bug fix's changed tests, laid over its base in a scratch worktree (removed
 # afterwards, with its test database) and run there: at least one must fail.
-# PR=N reads what its description owes and takes the base this branch left;
+# PR=N reads what it owes (what its description, title and commit messages
+# close) and takes the base this branch left;
 # BASE=<sha> names the base, and alone runs the changed tests on it whatever
 # they fix. It judges the head commit, so commit first. Backend tests run with
 # $(PYTHON) as the backend gates take it (relative to backend/), or, left unset

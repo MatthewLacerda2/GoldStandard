@@ -43,7 +43,7 @@ class Judge:
         self.reviewed: set[str] = set()  # heads whose review record was found
         self.commits: dict[str, list[str]] = {}  # each head's commit messages
         self.readings: dict[int, str] = {}  # what each closes, as `regression` reads it
-        self.said: dict[int, str] = {}  # what each finished `regression` run recorded
+        self.said: dict[int, str | None] = {}  # what each settled `regression` run recorded
 
     def closing(self, pull: dict) -> list[str]:
         """Why what it closes may not be closed; empty when it may. Keeps the
@@ -122,16 +122,17 @@ class Judge:
         verdict is re-run once per reading (a dry run says it would)."""
         head, found = pull["head"], checks.mine(owed.JOB, runs)
         newest = found[-1] if found else {}
+        at = datetime.now(UTC)
         said = self.said.get(newest.get("id"))
-        if newest.get("status") == "completed" and said is None:
-            # Kept only once found: the notice may land a moment after the run.
+        if newest.get("status") == "completed" and newest["id"] not in self.said:
             said = owed.recorded(self.hub.annotations(newest["id"]))
-            if said is not None:
+            # Kept once found, or once settled: the notice may land a moment after the run.
+            if said is not None or not checks.stirring(newest, at):
                 self.said[newest["id"]] = said
         now = self.readings.get(pull["number"], owed.NOTHING)
         memory = self.gate.memory.asked
         asked = owed.Asked.kept(memory.get(str(pull["number"])), head)
-        answer = owed.stands(now, found, said, asked, red, datetime.now(UTC))
+        answer = owed.stands(now, found, said, asked, red, at)
         if answer is None:
             return None
         action, lines = answer
@@ -140,10 +141,17 @@ class Judge:
         if action == owed.RERUN and self.gate.dry:
             return PENDING, [*lines, "The queue would re-run the `regression` job and wait for it."]
         if action == owed.RERUN:
+            if self.hub.pull(pull["number"])["head"] != head:
+                # A re-run of an old head would cancel the new head's run.
+                return PENDING, ["its head moved; judged again next pass."]
             refused = self.hub.rerun_job(newest["id"])
+            if refused and red:
+                return None  # the red is the answer; the re-run can wait for it
             if refused:
                 return HANDED, [*lines, f"The `regression` job could not be re-run: {refused}"]
-            memory[str(pull["number"])] = {"head": head, "reading": now, "run": newest["id"]}
+            stamp = at.isoformat(timespec="seconds")
+            entry = {"head": head, "reading": now, "run": newest["id"], "at": stamp}
+            memory[str(pull["number"])] = entry
             lines = [*lines, "Re-ran the `regression` job; waiting for it."]
         return PENDING, lines
 

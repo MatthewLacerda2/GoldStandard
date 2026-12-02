@@ -41,6 +41,33 @@ class Queue(unittest.TestCase):
             self.hub.notices[run["id"]] = run.pop("notice")
         last = max(run["id"] for run in regression)
         self.hub.runs[pull["head"]] = [*regression, check_run(run_id=last + 1)]
+        self.hub.pulls[pull["number"]] = pull
+
+    def test_a_head_that_moved_is_not_re_run(self) -> None:
+        # A re-run of an old head would cancel the new head's run.
+        pull = pr(1, body="Closes #12")
+        self.hub.issues[12] = FIX
+        self.ran(pull, judged(1, reading([], "")))
+        self.hub.pulls[1] = {**pull, "head": "b" * 40}
+        self.assertFalse(self.queue.sweep([pull]))
+        self.assertEqual(self.hub.jobs_rerun, [])
+
+    def test_a_red_head_is_handed_back_when_a_re_run_is_refused(self) -> None:
+        pull = pr(1, body="Closes #12")
+        self.hub.issues[12] = FIX
+        self.ran(pull, judged(1, reading([], ""), conclusion="failure"))
+        self.hub.runs[pull["head"]][-1]["conclusion"] = "failure"  # `CI ok`
+        self.hub.rerun_refusal = "HTTP 403: the workflow is already running"
+        self.queue.sweep([pull])
+        self.assertIn("`CI ok` concluded failure", self.queue.handed[1])
+
+    def test_a_settled_run_with_no_record_is_asked_about_once(self) -> None:
+        pull = pr(1)  # owes nothing: merges on a run with no record
+        self.ran(pull, judged(1))
+        self.hub.runs[pull["head"]][-1]["conclusion"] = "failure"  # held, not merged
+        for _ in range(3):
+            self.queue.sweep([pull])
+        self.assertEqual(self.hub.annotation_reads, 1)
 
     def test_closes_written_after_ci_went_green_re_runs_the_job(self) -> None:
         pull = pr(1, body="Closes #12")
@@ -162,6 +189,22 @@ class Stands(unittest.TestCase):
     def test_a_run_that_could_not_read_is_re_run_and_one_with_no_record_is_not(self) -> None:
         self.assertEqual(self.stands([judged(1)], UNREAD)[0], owed.RERUN)
         self.assertEqual(self.stands([judged(1)], None)[0], owed.HAND)
+        # One that failed before `plan` printed (a runner's blip) is re-run once.
+        failed = judged(1, conclusion="failure")
+        self.assertEqual(self.stands([failed], None)[0], owed.RERUN)
+        again = self.stands([failed, judged(2, conclusion="failure")], None, owed.Asked(OWES, 1))
+        self.assertEqual(again[0], owed.HAND)
+
+    def test_red_is_an_answer_while_regression_still_runs(self) -> None:
+        going = judged(1, status="in_progress")
+        self.assertIsNone(self.stands([going], None, red=True))
+        self.assertEqual(self.stands([going], None)[0], owed.WAIT)
+
+    def test_a_re_run_that_never_starts_is_handed_back(self) -> None:
+        soon = owed.Asked(OWES, 1, NOW - timedelta(seconds=60))
+        self.assertEqual(self.stands([judged(1)], owed.NOTHING, soon)[0], owed.WAIT)
+        late = owed.Asked(OWES, 1, NOW - timedelta(seconds=owed.RERUN_STARTS_SECONDS + 1))
+        self.assertEqual(self.stands([judged(1)], owed.NOTHING, late)[0], owed.HAND)
 
     def test_a_re_run_that_just_finished_waits_for_ci_ok(self) -> None:
         done = (NOW - timedelta(seconds=5)).isoformat()
@@ -172,6 +215,9 @@ class Stands(unittest.TestCase):
         notes = [{"title": "", "message": "runner"}, {"title": READING, "message": OWES}]
         self.assertEqual(owed.recorded(notes), OWES)
         self.assertIsNone(owed.recorded(notes[:1]))
+        # The first is `plan`'s: a test's output printed later cannot replace it.
+        printed = {"title": READING, "message": owed.NOTHING}
+        self.assertEqual(owed.recorded([*notes, printed]), OWES)
 
 
 if __name__ == "__main__":

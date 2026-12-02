@@ -71,6 +71,8 @@ class FakeHub:
         self.reran: list[int] = []
         self.notices: dict[int, list[dict]] = {}  # each check run's annotations
         self.jobs_rerun: list[int] = []
+        self.rerun_refusal: str | None = None  # what GitHub says to a job re-run
+        self.annotation_reads = 0
 
     def pull(self, number):
         return self.pulls[number]
@@ -101,10 +103,14 @@ class FakeHub:
         self.reran.append(run)
 
     def annotations(self, check_run):
+        self.annotation_reads += 1
         return self.notices.get(check_run, [])
 
     def rerun_job(self, job):
+        if self.rerun_refusal:
+            return self.rerun_refusal
         self.jobs_rerun.append(job)
+        return None
 
     def merged(self, number):
         return number in self.merges
