@@ -52,6 +52,7 @@ class Cleanup(unittest.TestCase):
         _, lines = self.after.run(pr(1, head=None))  # remembered by an older queue
         self.assertEqual(self.deleted, [])
         self.assertIn("the head that merged is not known", lines[0])
+        self.assertIn("`git push origin --delete feat/x1`", lines[0])  # what a person can do
 
     def test_a_dry_run_says_which_head_it_would_delete_at(self) -> None:
         dry = aftermath.Aftermath(self.hub, "/nowhere", dry=True)

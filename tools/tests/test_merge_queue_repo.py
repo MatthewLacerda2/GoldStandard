@@ -242,13 +242,18 @@ class Clone(unittest.TestCase):
         git(self.work, "checkout", "-q", "--detach", "origin/main")
         after = aftermath.Aftermath(hub=None, root=str(self.work), dry=False)
         line = after.branch({"branch": "feat", "head": merged})[0]
-        self.assertIn(f"left: it moved to {fix[:7]} after {merged[:7]} merged", line)
+        self.assertEqual(
+            line, f"remote branch `feat` left: it moved to {fix[:7]} after {merged[:7]} merged."
+        )
         self.assertEqual(git(self.origin, "rev-parse", "feat"), fix)
         self.assertEqual(
             after.branch({"branch": "feat", "head": fix}), ["remote branch `feat` deleted."]
         )
         self.assertEqual(git(self.origin, "branch", "--list", "feat"), "")
-        self.assertIn("already gone", after.branch({"branch": "feat", "head": fix})[0])
+        # A ref whose name ends the same is not the branch (`ls-remote` matches it too).
+        git(self.work, "push", "-q", "origin", f"{merged}:refs/heads/x/refs/heads/feat")
+        gone = after.branch({"branch": "feat", "head": fix})
+        self.assertEqual(gone, ["remote branch `feat` is gone."])
 
     def test_a_worktree_gone_from_disk_is_said_not_crashed_on(self) -> None:
         wt, after = self.worktree_on_merged_feat()

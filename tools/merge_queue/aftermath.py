@@ -46,7 +46,6 @@ REBUILT = frozenset(
         ".pytest_cache",  # pytest's cache: every `back-test` writes it
         ".ruff_cache",  # ruff's cache: every lint writes it
         ".vite",  # Vite's cache: every frontend build writes it
-        "mutants",  # mutmut's working copy and results: `make back-mutate`
     }
 )
 # Build output, by its path from the worktree's root: `front-build` writes it.
@@ -178,7 +177,10 @@ class Aftermath:
             return [f"`{name}` lives on a fork: not this repository's branch to delete."]
         if not head:
             # A merge remembered by a queue that did not record its head.
-            return [f"remote branch `{name}` left: the head that merged is not known."]
+            return [
+                f"remote branch `{name}` left: the head that merged is not known. Once it"
+                f" holds nothing `main` lacks, `git push origin --delete {name}` deletes it."
+            ]
         if self.dry:
             return [f"would delete the remote branch `{name}` while it points at {head[:7]}."]
         return [self.delete_branch(name, head)]
@@ -198,14 +200,17 @@ class Aftermath:
         if done.returncode == 0:
             return f"remote branch `{name}` deleted."
         now = talk.git_net("ls-remote", "origin", ref, cwd=self.root)
-        tip = now.stdout.split()[0] if now.returncode == 0 and now.stdout.split() else ""
+        # `ls-remote` matches the end of a ref's name (`refs/heads/x/refs/heads/<name>`
+        # too): only the line naming this very ref counts.
+        lines = [line.partition("\t") for line in now.stdout.splitlines()]
+        tips = [sha for sha, _, at in lines if at == ref]
+        tip = tips[0] if tips else ""
         if now.returncode == 0 and not tip:
-            return f"remote branch `{name}` was already gone."
+            # Gone, whoever deleted it: a retried push whose first try got through
+            # finds it gone too.
+            return f"remote branch `{name}` is gone."
         if tip and tip != head:
-            return (
-                f"remote branch `{name}` left: it moved to {tip[:7]} after {head[:7]} merged,"
-                " and what it gained has not reached `main`."
-            )
+            return f"remote branch `{name}` left: it moved to {tip[:7]} after {head[:7]} merged."
         return f"remote branch `{name}` not deleted: {done.stderr.strip()}"
 
     def worktrees(self, pull: dict) -> list[str]:
