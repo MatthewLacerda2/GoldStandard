@@ -7,7 +7,7 @@ import subprocess
 import unittest
 from unittest import mock
 
-from tools import regression
+from tools import regression_github
 from tools.regression import closes, excused, fixes, laid, owed, target, targets, verdict
 from tools.regression_runners import (
     BROKEN,
@@ -188,8 +188,8 @@ class WhatGitHubSaid(unittest.TestCase):
 
     def ask(self, code: int, said: str) -> None:
         done = subprocess.CompletedProcess(("gh",), code, stdout="", stderr=said)
-        with mock.patch.object(regression.subprocess, "run", return_value=done):
-            regression.gh("repos/o/r/issues/7")
+        with mock.patch.object(regression_github.subprocess, "run", return_value=done):
+            regression_github.gh("repos/o/r/issues/7")
 
     def test_a_number_github_does_not_have_is_a_wrong_number(self) -> None:
         for said in ("gh: Not Found (HTTP 404)", "gh: Validation Failed (HTTP 422)"):
@@ -207,7 +207,10 @@ class WhatGitHubSaid(unittest.TestCase):
             (1, "dial tcp: lookup api.github.com: no such host", "check the network"),
             (1, "gh: Server Error (HTTP 502)", "GitHub's own error"),
             (1, "gh: API rate limit exceeded for user ID 1. (HTTP 403)", "rate limit"),
-            (1, "something gh has never said", "without an answer"),
+            (1, "gh: Resource not accessible by integration (HTTP 403)", "`permissions:`"),
+            (1, "gh: Too Many Requests (HTTP 429)", "rate limit"),
+            (1, "gh: Unavailable For Legal Reasons (HTTP 451)", "not recognised"),
+            (1, "something gh has never said", "not recognised"),
         ]
         for code, said, cause in cases:
             with self.subTest(said), self.assertRaises(Exception) as raised:

@@ -36,14 +36,16 @@ runs, `run` checks that interpreter against the head commit's pins, as
 `make back-pins` does on the files the Makefile passes (`--requirement`), and
 refuses the whole run, naming the interpreter, when it fails.
 
-Pure but for `git`, `gh`, `narrowed`, `shown`, `lay_over`, `base_worktree`,
+`tools/regression_github.py` has how GitHub is asked, and how a failed call
+is told apart: a number GitHub does not have, or no answer at all.
+
+Pure but for `git`, `narrowed`, `shown`, `lay_over`, `base_worktree`,
 `backend_ready`, `on_base`, `plan`, `run` and `main`.
 """
 
 from __future__ import annotations
 
 import argparse
-import json
 import os
 import re
 import shutil
@@ -56,7 +58,7 @@ from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
 
 if __package__:
-    from tools.merge_queue.talk import TRANSPORT_STATUS, auth, rate_limited, transport
+    from tools.regression_github import NotThere, Unanswered, gh
     from tools.regression_names import changed_tests
     from tools.regression_runners import (
         BROKEN,
@@ -68,7 +70,7 @@ if __package__:
         run_target,
     )
 else:  # run as a script: its own folder is on the path
-    from merge_queue.talk import TRANSPORT_STATUS, auth, rate_limited, transport
+    from regression_github import NotThere, Unanswered, gh
     from regression_names import changed_tests
     from regression_runners import (
         BROKEN,
@@ -91,8 +93,6 @@ KEYWORD = re.compile(
     r"(?:https://github\.com/([\w.-]+/[\w.-]+)/issues/|([\w.-]+/[\w.-]+)?#)(\d+)\b",
     re.IGNORECASE,
 )
-# `gh api` saying GitHub answered that the path is not there (or not valid).
-NOT_THERE = re.compile(r"\(HTTP (?:404|410|422)\)")
 TEST_NAME = re.compile(r"^test_.*\.py$|\.test\.tsx?$")
 # Which runner a test file's top-level folder runs it with, and from where.
 RUNNERS = {
@@ -201,42 +201,6 @@ def git(*argv: str, cwd: Path) -> str:
     return subprocess.run(
         ("git", *argv), cwd=cwd, check=True, text=True, stdout=subprocess.PIPE
     ).stdout
-
-
-class Unanswered(Exception):
-    """A `gh api` call GitHub gave no answer to: the network, the credentials
-    or GitHub itself failed, so nothing is known about the path."""
-
-
-def unanswered(code: int, said: str) -> str | None:
-    """Why a failed `gh api` call is no answer about its path, and what to do;
-    `None` when GitHub answered that the path is not there (a 404, a 410, a
-    422). The failures are read the way the merge queue reads them
-    (`tools/merge_queue/talk.py`)."""
-    if NOT_THERE.search(said):
-        return None
-    if code == 4 or auth(said):  # 4: no credentials at all (`gh help exit-codes`)
-        return "`gh` has no credentials GitHub accepts: run `gh auth status`, then `gh auth login`."
-    if rate_limited(said):
-        return "GitHub's rate limit: retry later."
-    if TRANSPORT_STATUS.search(said):
-        return "GitHub's own error: retry later (https://www.githubstatus.com)."
-    if transport(said):
-        return "GitHub could not be reached: check the network, then retry."
-    return "`gh` failed without an answer from GitHub: see its message."
-
-
-def gh(path: str) -> dict:
-    """One GitHub REST answer (`gh api`, never GraphQL); `LookupError` when
-    GitHub says there is none, such as an issue number that does not exist,
-    and `Unanswered` when it gave no answer at all."""
-    done = subprocess.run(("gh", "api", path), text=True, capture_output=True)
-    if done.returncode:
-        said = done.stderr.strip() or done.stdout.strip()
-        if why := unanswered(done.returncode, said):
-            raise Unanswered(f"`gh api {path}`: {said}\n{why}")
-        raise LookupError(f"`gh api {path}`: {said}")
-    return json.loads(done.stdout)
 
 
 def changed(head: Path, base: str) -> list[str]:
@@ -496,8 +460,12 @@ def main(argv: list[str]) -> int:
         print("note: uncommitted changes are not judged; the head commit is.")
     if args.step == "run" or not args.pr:
         return run(head, args.base, python, args.bun, args.requirement)
-    repo = os.environ.get("GITHUB_REPOSITORY") or gh("repos/{owner}/{repo}")["full_name"]
-    pull = pull_request(head, repo, args.pr)
+    try:
+        repo = os.environ.get("GITHUB_REPOSITORY") or gh("repos/{owner}/{repo}")["full_name"]
+        pull = pull_request(head, repo, args.pr)
+    except (NotThere, Unanswered) as unread:
+        print(f"Refused: the pull request cannot be read, so nothing is judged.\n{unread}")
+        return 1
     base = args.base or local_base(head, pull)
     code, found = plan(head, pull, repo, base)
     if args.step == "plan" or code or not found:
@@ -506,7 +474,4 @@ def main(argv: list[str]) -> int:
 
 
 if __name__ == "__main__":
-    try:
-        sys.exit(main(sys.argv[1:]))
-    except Unanswered as unread:  # the repository or the pull request, before `plan`
-        sys.exit(f"Refused: GitHub did not answer, so nothing is judged.\n{unread}")
+    sys.exit(main(sys.argv[1:]))

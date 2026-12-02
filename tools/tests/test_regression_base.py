@@ -29,10 +29,12 @@ class T(unittest.TestCase):
             time.sleep(60)
 """
 
-# Starts a process of its own, says its pid, and waits.
-STARTS = """import subprocess, sys, time
+# Starts a process of its own, says its pid, and waits. The pid is written
+# whole, then moved into place, so its file is never there half written.
+STARTS = """import os, subprocess, sys, time
 child = subprocess.Popen(["sleep", "60"])
-open(sys.argv[1], "w").write(str(child.pid))
+open(sys.argv[1] + ".tmp", "w").write(str(child.pid))
+os.replace(sys.argv[1] + ".tmp", sys.argv[1])
 time.sleep(60)
 """
 
