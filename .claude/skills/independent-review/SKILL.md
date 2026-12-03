@@ -59,8 +59,9 @@ already merged (*Catching up on a merged PR*, below).
   (`.claude/agents/reviewer.md`). **Never `"fork"`** — a fork inherits the
   coder's whole context, and with it the bias this skill exists to avoid. Its
   definition holds what every review shares, so the prompt does not repeat it:
-  it cannot edit, it works in a detached worktree of its own, it probes in the
-  scratchpad, and it writes nothing to GitHub.
+  it has no tool that edits or writes a file, it works in a detached worktree
+  of its own, it probes in the scratchpad, and it writes nothing to GitHub. It
+  still has a shell, so the last two are its instructions, not a lock.
 - **Its description names the PR** (`Independent review of PR #<n>`), so
   `make claude-usage` can tie the review's tokens to it.
 - **The prompt carries only what an outsider would get:** the PR number, the

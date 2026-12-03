@@ -14,7 +14,8 @@ the work.
 - **At most five agents write code at once**, cloud and local together. More
   buy conflicts and rebases, and the queue drains them no faster.
 - `independent-review` reviewers do not count, and neither do agents that only
-  read and think — research, review, planning: no worktree, no limit.
+  read and think (research, review, planning): they write no branch, so there
+  is no limit.
 - A coder answering its review's findings is writing code, and counts. Review
   rounds stack on top of new work, so start the next coder only once the
   answering ones are back under the five.
@@ -221,8 +222,11 @@ A review's findings go back to the same coder (`SendMessage` resumes it with
 its context). A hand-back the queue gives for a mechanical reason, a conflict
 where both sides are kept or a one-line red, goes to the `merge-fixer` agent
 instead (`.claude/agents/merge-fixer.md`): it runs on a cheaper model and stops
-when the fix is not mechanical. After it pushes, read what it resolved: a
-resolution that did more than keep both sides owes the review a look
+when the fix is not mechanical. **Take `queue` off first**
+(`gh api -X DELETE repos/{owner}/{repo}/issues/N/labels/queue`): a hand-back is
+not a removal, and the queue would merge the fixer's push the moment CI is
+green. After it pushes, read what it resolved, then put the label back: a
+resolution that did more than keep both sides owes the review a look first
 (`independent-review`, *Answering the findings*).
 
 ## When to hand back to the user

@@ -52,8 +52,11 @@ fresh_main() {
     # `origin/main` starts stale. Fetch the real one, and fast-forward a clean
     # checkout that has no commits of its own. A resumed branch with work on it
     # is left alone; the line says how far behind its base is.
-    git fetch --quiet origin main || { echo "run: git fetch origin main"; return 1; }
-    if git diff --quiet HEAD && git merge-base --is-ancestor HEAD origin/main; then
+    # The refspec is spelled out: a single-branch clone of another branch has
+    # no `origin/main` for a plain `git fetch origin main` to move.
+    git fetch --quiet origin +refs/heads/main:refs/remotes/origin/main \
+        || { echo "run: git fetch origin main"; return 1; }
+    if [ -z "$(git status --porcelain)" ] && git merge-base --is-ancestor HEAD origin/main; then
         git merge --ff-only --quiet origin/main || return 1
     fi
     echo "origin/main $(git rev-parse --short origin/main); HEAD $(git rev-list --count HEAD..origin/main) behind"
@@ -77,16 +80,24 @@ bun_pin() {
     local pin
     pin=$(sed -n 's/.*"packageManager": *"bun@\([^"]*\)".*/\1/p' frontend/package.json)
     [ -n "$pin" ] || { echo "frontend/package.json names no bun version"; return 1; }
+    # Where the installer puts it, which a fresh shell's PATH may not have yet:
+    # looked in first, so a resumed session does not download it again.
+    case ":$PATH:" in
+        *":$BUN_BIN:"*) ;;
+        *) PATH="$BUN_BIN:$PATH"; export_var PATH "$BUN_BIN:\$PATH" >/dev/null ;;
+    esac
     if [ "$(bun --version 2>/dev/null)" != "$pin" ]; then
-        curl -fsSL https://bun.sh/install | bash -s "bun-v$pin" >/dev/null 2>&1 \
-            || { echo "install bun $pin: https://bun.sh/docs/installation"; return 1; }
-        PATH="$BUN_BIN:$PATH"
-        export_var PATH "$BUN_BIN:\$PATH" >/dev/null
+        local script
+        script=$(curl -fsSL https://bun.sh/install) && bash -s "bun-v$pin" <<<"$script" >/dev/null 2>&1
     fi
-    echo "bun $(bun --version)"
+    # Judged by the result, not by the installer's exit status.
+    [ "$(bun --version 2>/dev/null)" = "$pin" ] \
+        || { echo "bun $pin is not installed: https://bun.sh/docs/installation"; return 1; }
+    echo "bun $pin"
 }
 
 frontend() {
+    command -v bun >/dev/null || { echo "bun is missing (the step above): then make front-install"; return 1; }
     (cd frontend && bun install --frozen-lockfile >/dev/null) || { echo "run: make front-install"; return 1; }
     echo "frontend/node_modules on the lockfile"
 }
@@ -110,7 +121,7 @@ postgres() {
 step main fresh_main
 step backend backend
 step bun bun_pin
-case ":$PATH:" in *":$BUN_BIN:"*) ;; *) [ -x "$BUN_BIN/bun" ] && PATH="$BUN_BIN:$PATH" ;; esac  # for the steps below
+case ":$PATH:" in *":$BUN_BIN:"*) ;; *) PATH="$BUN_BIN:$PATH" ;; esac  # for the steps below
 step frontend frontend
 step setup setup
 step postgres postgres

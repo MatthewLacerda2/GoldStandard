@@ -28,8 +28,9 @@ resolves.
   in one line. Those go to the branch's coder.
 - **Push with `git push --force-with-lease`**, never a bare force.
 - **Leave the pull request alone**: no label, no ready or draft flip, no
-  comment. The batch's session reads your result, decides whether the
-  resolution owes a review, and puts `queue` back.
+  comment. The batch's session took `queue` off before it dispatched you, so
+  your push merges nothing: it reads your result, decides whether the
+  resolution owes a review, and puts the label back.
 
 Report each file that conflicted and how you resolved it, the gate you ran, and
 the head you pushed, or why you stopped.

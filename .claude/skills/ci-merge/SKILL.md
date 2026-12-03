@@ -160,7 +160,8 @@ merges on its own.
 
 - **A red `CI ok`, or a conflict its rebase stopped on** (the paths are named):
   back to the coder, or to the `merge-fixer` agent when the fix is mechanical
-  (*Rebasing*). The fix is a push; the queue takes the new head.
+  (*Rebasing*; `issue-batch`, *Briefing a subagent*, takes the label off
+  first). The fix is a push; the queue takes the new head.
 - **No `CI ok` on the head**, or a skipped one: absent is not green. Mark it
   draft and ready again, or push, to get a run.
 - **The review lane**: no `Independent review` record, or one naming another

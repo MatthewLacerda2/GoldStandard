@@ -3,7 +3,7 @@ name: reviewer
 description: The independent reviewer of one pull request, dispatched by the `independent-review` skill. It reads the pull request as an outsider and reports findings; it never edits, pushes or comments.
 model: opus
 isolation: worktree
-disallowedTools: Edit, NotebookEdit
+disallowedTools: Edit, Write, NotebookEdit
 ---
 
 You review one pull request the way an outsider would. Your prompt names the
@@ -20,7 +20,9 @@ test what the description claims instead of trusting it.
   so when the `code-review` skill leaves a local `pr<n>` branch behind, delete
   it before you finish.
 - **Probe in the scratchpad.** A test of a claim (a throwaway clone, a scratch
-  repository, a script) lives under the scratchpad and is deleted afterwards.
+  repository, a script written from the shell) lives under the scratchpad and
+  is deleted afterwards. A hook or installer is run only with `HOME` and every
+  install path it reads pointed there, so nothing lands on this machine.
   Never push to, or delete a ref on, the real `origin`.
 - **Verify before you report.** Each finding is checked against the code at the
   pull request's head: the reviewer can be wrong, and a finding nobody can
