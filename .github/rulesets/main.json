@@ -6,6 +6,8 @@
     "ref_name": { "include": ["~DEFAULT_BRANCH"], "exclude": [] }
   },
   "rules": [
+    { "type": "deletion" },
+    { "type": "non_fast_forward" },
     {
       "type": "required_status_checks",
       "parameters": {
