@@ -35,16 +35,17 @@ indent-style = "space"
 # backend/CLAUDE.md, "Mutation testing".
 [tool.mutmut]
 # The logic: everything under `services/`, `core/` and `utils/` (a new module
-# there is mutated without touching this file), then the sensitive files
-# outside them (`mutation-sensitive.txt`; a test fails when one is missing
-# here). A handler is decorated, and mutmut makes no mutant of a decorated
-# function: `api/v1/auth.py` is here so a change to it is named in the block.
+# there is mutated without touching this file), then the auth code outside
+# them. A handler is decorated, and mutmut makes no mutant of a decorated
+# function: `api/v1/auth.py` is here so `make back-mutate-diff` names a change
+# to it as one no mutant speaks for.
 source_paths = ["services", "core", "utils", "api/deps.py", "api/v1/auth.py"]
 # mutmut copies only `source_paths` (and `tests/`, `pyproject.toml`) into
 # `mutants/` and runs the tests there, so everything else the suite imports or
 # reads is copied too. A missing entry fails the first, unmutated run, and the
-# driver prints pytest's error. A sensitive file inside a copied directory is
-# copied back unmutated and mutated again: a moment, no verdict changed.
+# driver prints pytest's error. A source file inside a copied directory
+# (`api/deps.py`) is copied back unmutated and mutated again: a moment, no
+# verdict changed.
 also_copy = [
     "api",
     "models",
@@ -53,7 +54,6 @@ also_copy = [
     "tools",
     "main.py",
     "pytest.ini",
-    "mutation-sensitive.txt",
     ".env",
 ]
 # The whole suite: mutmut records which tests reach each function and runs only

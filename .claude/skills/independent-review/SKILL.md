@@ -32,9 +32,11 @@ Before the merge, when the PR hits any **trigger**:
   `frontend/src/lib/schemas/`. `make front-contract` checks each request's
   answer by field name and kind; a scalar's type, nullability and request
   bodies have only this review.
-- **Auth** — a sensitive path of `backend/mutation-sensitive.txt` (not its
-  `hash-only` entries, the mutation gate's own files), which side of
-  `get_current_user` a router sits on in `backend/api/endpoints.py`, or how
+- **Auth** — the password and token code in `backend/utils/security.py`, the
+  current-user dependency in `backend/api/deps.py`, the login handler in
+  `backend/api/v1/auth.py`, the throttle in front of it in
+  `backend/core/rate_limiter.py`, which side of `get_current_user` a router
+  sits on in `backend/api/endpoints.py`, or how
   `frontend/src/lib/api/client.ts` carries the token.
 - **A refactor**, on either side: code moved across files or layers with the
   intent of unchanged behaviour, or any PR adding more than ~1000 lines.

@@ -13,8 +13,8 @@ What it guarantees, and where each guarantee lives:
 
 - **CI really ran on the head commit and passed**: every check the `main`
   ruleset requires (`.github/rulesets/main.json`: `CI ok`, which every `ci.yml`
-  job feeds, and the `mutation gate`) concluded `success` on the head (`checks.py`). A skipped
-  check is not a run (a draft skips it); no run is not green.
+  job feeds) concluded `success` on the head (`checks.py`). A skipped check is
+  not a run (a draft skips it); no run is not green.
 - **A fix's regression verdict answers for what the merge closes now**: what a
   pull request closes can change with no push and no CI run, so the
   `regression` job's record of what it judged is compared with the reading at

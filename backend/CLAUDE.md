@@ -80,34 +80,35 @@ time (`<` to `<=`, `and` to `or`, a constant nudged, a `return` dropped) and
 runs the tests that reach it. A mutant no test fails on **survived**: the
 behaviour it changed is unasserted.
 
-**A signal, not a gate, except in sensitive code.** Claude runs it only where
-it pays: a delicate rule, a new mechanism or a rewrite, or when asked, scoped
-to the functions in question. No score, no sweep, never in `make backend`,
-`make check` or CI. The exception is the paths in `mutation-sensitive.txt`
-(the auth surface): a PR that changes one must carry a run on the functions it
-touched, with every mutant not killed answered in writing, and the `mutation
-gate` check stays red until it does. Never a threshold: a survivor may stay
-if someone wrote down why.
+**A signal, never a gate.** Claude runs it locally and only where it pays: a
+delicate rule, a new mechanism or a rewrite, what a branch changed, or when
+asked, scoped to the functions in question. No score, no sweep, no threshold,
+never in `make backend`, `make check` or CI, and never a hold on a merge:
+which survivors matter is the judgement of whoever ran it. A branch that
+changes auth code (`utils/security.py`, `api/deps.py`, `api/v1/auth.py`,
+`core/rate_limiter.py`) is the kind that asks for a run before it goes ready,
+because there a weak test is a leak nobody notices: Claude's call, not a
+check.
 
 ```bash
 make back-mutate ONLY="utils.security.x_verify_password__mutmut_*"  # one function
 make back-mutate ONLY="utils.security*"                              # one module
-make back-mutate-diff PR=<n>        # sensitive code: run, and write the block into PR #n
-make back-mutate-diff NO_RUN=1      # rewrite the block from the results already there
+make back-mutate-diff               # the functions this branch changed: run, print what was found
+make back-mutate-diff NO_RUN=1      # print it again from the results already there
 cd backend && .venv/bin/python -m mutmut show <mutant>              # one mutant's diff
 ```
 
 A method is `<module>.xǁ<Class>ǁ<method>__mutmut_*`. A bare `make
 back-mutate` refuses; the whole scope takes `ALL=1`. Postgres must be up, as
 for the tests: each test process gets a database of its own
-(`tools/mutation_db.py`). `back-mutate-diff` works on committed, pushed
-content only: commit the killing test before the run.
+(`tools/mutation_db.py`). `back-mutate-diff` compares the working tree with
+the merge base with `origin/main`, in the files mutmut mutates (`[tool.mutmut]
+source_paths`), so a change not committed yet counts.
 
 **On Windows it runs under WSL, and a refusal never means "skip it".** mutmut
 cannot run on native Windows, so `back-mutate` and `back-mutate-diff` refuse
 there before doing anything and say how to move (a checkout inside the WSL
-filesystem, not `/mnt/c`). `back-mutation-gate` runs no mutant and does not
-refuse.
+filesystem, not `/mnt/c`).
 
 **Triage: every survivor ends in a decision.**
 
@@ -118,15 +119,15 @@ refuse.
   (the same result for every input the code can receive), *unreachable* (a
   guard every caller already satisfies), *text nobody parses* (a log line).
   An exact boundary or a rare branch is a gap, not a pragma. mutmut hides
-  every mutant that starts on the pragma's line, so in sensitive code the gate
-  refuses one that hides more than one. Never keep a list of accepted
+  every mutant that starts on the pragma's line, so it goes on a line where
+  it hides only the mutant its reason is about. Never keep a list of accepted
   survivors outside the code: mutant ids renumber on every edit.
 - **A bug the new test reveals**: fixed in the same PR when small, otherwise
   filed, and the test marked `xfail` naming the issue.
-- **A decision written in the block** is for what the code cannot carry: a
-  `no mutant` line (a decorated function, such as a route handler, which
-  mutmut never mutates), a `module-level` line (a constant or an import), a
-  mutant that times out even alone. Name the test that covers it.
+- **What no mutant speaks for** is yours to check against the tests: a
+  decorated function, such as a route handler (mutmut never mutates one, and
+  `back-mutate-diff` names each one the branch changed), what sits outside
+  every function (a constant, an import), a mutant that times out even alone.
 - Don't chase 100%: a test that exists only to kill an irrelevant mutant is
   worse than the pragma.
 

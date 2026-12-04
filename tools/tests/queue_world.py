@@ -141,7 +141,6 @@ class FakeClone:
         self.same: set[frozenset[str]] = set()  # pairs of heads with the same change
         self.history: list[str] = [self.main]  # `main`'s first parents, newest first
         self.pushed: list[str] = []
-        self.files: dict[str, str] = {}  # what `main` has at a path
 
     def fetch(self, heads):
         pass
@@ -154,9 +153,6 @@ class FakeClone:
 
     def sides(self, head, path):
         return None, None
-
-    def file(self, rev, path):
-        return self.files.get(path)
 
     def covers(self, reviewed, head):
         return reviewed == head or frozenset((reviewed, head)) in self.same

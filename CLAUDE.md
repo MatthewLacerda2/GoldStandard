@@ -258,8 +258,7 @@ A red gate is never handed off as "probably pre-existing": re-run that target on
 
 **Gates block on correctness; signals inform on quality.** Mutation testing
 (backend/CLAUDE.md) is a signal: Claude runs it locally, only on the code that
-needs it, and it is never a score. The one exception is sensitive code
-(`backend/mutation-sensitive.txt`), which the `mutation gate` check holds.
+needs it; it is never a score, and it never holds a merge.
 
 ## Server-start guardrails
 

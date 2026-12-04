@@ -14,7 +14,7 @@ CHECKOUT = Path(__file__).resolve().parents[3]
 
 GUARD = "backend/utils/guard.py"
 GUARD_SOURCE = """\
-\"\"\"A sensitive module.\"\"\"
+\"\"\"A module mutmut mutates.\"\"\"
 
 import functools
 
@@ -40,7 +40,8 @@ def decorated():
     return 1 + 1
 """
 
-SENSITIVE_LIST = f"# sensitive\n{GUARD}\nhash-only backend/tools/mutation_gate.py\n"
+# mutmut's scope in the throwaway repository: `utils/`, and nothing else.
+PYPROJECT = '[tool.mutmut]\nsource_paths = ["utils"]\n'
 
 
 class Repo:
@@ -57,13 +58,11 @@ class Repo:
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text(text)
 
-    def edit(self, path: str, old: str, new: str, *, commit: bool = True) -> None:
-        """Change ``path``, committed unless asked not to: the gate reads commits."""
+    def edit(self, path: str, old: str, new: str) -> None:
+        """Change ``path`` in the working tree, uncommitted."""
         file = self.root / path
         assert old in file.read_text(), old
         file.write_text(file.read_text().replace(old, new))
-        if commit:
-            self.commit()
 
     def commit(self) -> None:
         self.git("add", "-A")

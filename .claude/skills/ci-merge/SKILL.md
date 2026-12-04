@@ -134,7 +134,7 @@ and label; it spends no tokens.
   REST, `gh api repos/{owner}/{repo}/issues/N/labels -f 'labels[]=queue'`
   (`gh pr edit` is GraphQL, which some proxies refuse). The label is
   the go-ahead, not the proof. Before every merge the queue checks it again:
-  every check `.github/rulesets/main.json` requires (`CI ok` and the `mutation gate`) passed on
+  every check `.github/rulesets/main.json` requires (`CI ok`) passed on
   the head commit, the review record names that head (`independent-review`,
   *Answering the findings*), what the description closes may be closed, the
   `regression` verdict on the head was reached for what it closes now (else

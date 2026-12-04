@@ -22,9 +22,9 @@ def ruleset(*contexts: dict) -> str:
 
 
 class WhatCountsAsCI(unittest.TestCase):
-    def test_the_repository_ruleset_requires_ci_ok_and_the_mutation_gate(self) -> None:
-        gate = Required("mutation gate", 15368)
-        self.assertEqual(checks.required(RULESET.read_text()), [CI_OK, gate])
+    def test_the_repository_ruleset_requires_ci_ok_and_nothing_else(self) -> None:
+        # A check listed here that never reports holds every pull request.
+        self.assertEqual(checks.required(RULESET.read_text()), [CI_OK])
 
     def test_a_second_required_check_is_read_too(self) -> None:
         text = ruleset({"context": "CI ok", "integration_id": 15368}, {"context": "gate"})

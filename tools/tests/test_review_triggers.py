@@ -35,6 +35,16 @@ class Triggers(unittest.TestCase):
         self.assertEqual(hit("frontend/tsconfig.app.json"), ["CI and the gates"])
         self.assertEqual(hit("frontend/scripts/contract/baseline.txt"), ["CI and the gates"])
 
+    def test_each_piece_of_the_auth_code_is_auth(self) -> None:
+        for path in (
+            "backend/utils/security.py",
+            "backend/api/deps.py",
+            "backend/api/v1/auth.py",
+            "backend/core/rate_limiter.py",
+            "frontend/src/lib/api/client.ts",
+        ):
+            self.assertEqual(hit(path), ["auth"], path)
+
     def test_everything_else_owes_nothing(self) -> None:
         self.assertEqual(
             hit("README.md", "frontend/src/routes/login.tsx", "backend/api/v1/x.py"), []

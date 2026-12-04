@@ -1,8 +1,9 @@
 """``make back-mutate-diff`` (``tools/mutate_diff.py``) mutates only the
-sensitive functions the branch changed, refuses results and trees it cannot
-vouch for, and writes the block the mutation gate accepts.
+functions the branch changed in the files mutmut mutates, reads them as the
+working tree has them, refuses results for another source, and prints what
+the run found without failing on a survivor.
 
-The planning, the verdicts and the block are tested on their own; the tests
+The planning, the verdicts and the summary are tested on their own; the tests
 at the end drive ``main`` against a real repository, mutmut faked."""
 
 import json
@@ -10,18 +11,17 @@ import json
 import pytest
 from mutmut.mutation.file_mutation import mutate_file_contents
 
-from tests.tools.gate_repo import GUARD, GUARD_SOURCE, SENSITIVE_LIST
+from tests.tools.scratch_repo import CHECKOUT, GUARD, GUARD_SOURCE
 from tools import mutate, mutate_diff
-from tools import mutation_block as block
-from tools import mutation_gate as gate
+from tools import mutation_source as source
 
 ALLOWED = "utils.guard.x_allowed__mutmut_*"
-ENTRIES = gate.load_sensitive(SENSITIVE_LIST)
+SURVIVOR = "utils.guard.x_allowed__mutmut_2"
 
 
-def _plan(source: str, lines: set[int]) -> mutate_diff.Plan:
+def _plan(text: str, lines: set[int]) -> mutate_diff.Plan:
     plan = mutate_diff.Plan()
-    mutate_diff.plan_file(plan, GUARD, source, lines)
+    mutate_diff.plan_file(plan, GUARD, text, lines)
     return plan
 
 
@@ -34,17 +34,25 @@ def test_a_change_in_a_nested_function_plans_the_method_holding_it():
     assert list(_plan(GUARD_SOURCE, {17}).functions) == ["utils.guard.xǁCheckerǁcheck__mutmut_*"]
 
 
-def test_a_changed_function_mutmut_skips_is_a_no_mutant_line():
+def test_a_changed_function_mutmut_skips_is_named_as_unmutated():
     plan = _plan(GUARD_SOURCE, {24})  # inside the decorated function
-    assert plan.functions == {}
-    (line,) = plan.unmutated
-    assert line.status == block.NO_MUTANT and line.name.startswith("utils.guard.x_decorated #")
+    assert plan.functions == {} and plan.unmutated == ["utils.guard.x_decorated"]
 
 
-def _results(root, source: str = GUARD_SOURCE, overrides: dict[str, int] | None = None) -> None:
-    """mutmut's results for the guard as a run over ``source`` leaves them:
+def test_a_line_removed_from_inside_a_function_is_a_change_to_it():
+    diff = f"diff --git a/{GUARD} b/{GUARD}\n--- a/{GUARD}\n+++ b/{GUARD}\n@@ -10 +9,0 @@\n-x\n"
+    assert source.diff_lines(diff) == {GUARD: {9, 10}}
+
+
+def test_a_deleted_file_is_keyed_by_the_path_it_had():
+    diff = f"diff --git a/{GUARD} b/{GUARD}\n--- a/{GUARD}\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n"
+    assert list(source.diff_lines(diff)) == [GUARD]
+
+
+def _results(root, text: str = GUARD_SOURCE, overrides: dict[str, int] | None = None) -> None:
+    """mutmut's results for the guard as a run over ``text`` leaves them:
     every mutant killed (exit code 1) unless ``overrides`` says otherwise."""
-    mutated = mutate_file_contents(GUARD, source)
+    mutated = mutate_file_contents(GUARD, text)
     codes = {f"utils.guard.{m}": 1 for m in mutated.mutant_names} | (overrides or {})
     meta = root / "backend" / "mutants" / "utils" / "guard.py.meta"
     meta.parent.mkdir(parents=True, exist_ok=True)
@@ -53,9 +61,9 @@ def _results(root, source: str = GUARD_SOURCE, overrides: dict[str, int] | None 
 
 
 def test_verdicts_are_read_from_mutmuts_results(tmp_path):
-    _results(tmp_path, overrides={"utils.guard.x_allowed__mutmut_2": 0})
+    _results(tmp_path, overrides={SURVIVOR: 0})
     found, stale = mutate_diff.verdicts(tmp_path, _plan(GUARD_SOURCE, {9}))
-    assert stale == [] and found["utils.guard.x_allowed__mutmut_2"] == "survived"
+    assert stale == [] and found[SURVIVOR] == "survived"
     assert set(found.values()) == {"killed", "survived"}
 
 
@@ -67,33 +75,64 @@ def test_results_for_another_source_or_short_of_a_verdict_are_stale(tmp_path):
     assert mutate_diff.verdicts(tmp_path, _plan(GUARD_SOURCE, {9}))[1] == ["utils.guard.x_allowed"]
 
 
-def test_the_block_written_is_the_one_the_gate_accepts_once_decided(tmp_path):
-    plan = _plan(GUARD_SOURCE, {9})
-    survivor = "utils.guard.x_allowed__mutmut_2"
-    _results(tmp_path, overrides={survivor: 0})
+def test_the_summary_names_each_mutant_not_killed_and_each_function_not_mutated(tmp_path):
+    plan = _plan(GUARD_SOURCE, {9, 24})
+    _results(tmp_path, overrides={SURVIVOR: 0})
     found, _ = mutate_diff.verdicts(tmp_path, plan)
-    diff = gate.Expected(functions={"utils.guard.x_allowed": plan.functions[ALLOWED].source})
-    report = mutate_diff.report([GUARD], "c" * 64, plan, found, diff)
-    body = block.render(report)
-    assert f"- survived `{survivor}`: {block.UNDECIDED}" in body
-    assert gate.problems(body, [GUARD], "c" * 64, diff)  # undecided
-    decided = body.replace(f": {block.UNDECIDED}", ": kept, see test_guard")
-    assert gate.problems(decided, [GUARD], "c" * 64, diff) == []
+    text = mutate_diff.summary(plan, found)
+    assert f"{len(found)} mutant(s) of 1 changed function(s)" in text
+    assert f"{len(found) - 1} killed · 1 survived" in text
+    assert f"  survived: {SURVIVOR}" in text
+    assert "utils.guard.x_allowed__mutmut_1" not in text  # killed: counted, not listed
+    assert text.endswith("says nothing about:\n  utils.guard.x_decorated")
 
 
-def test_anything_uncommitted_under_backend_or_guarded_is_dirty():
-    status = f" M {GUARD}\n?? backend/tests/test_new.py\n M README.md\n?? frontend/x.ts\n"
-    assert mutate_diff.dirty(status, ENTRIES) == ["backend/tests/test_new.py", GUARD]
+def test_the_scope_is_mutmuts_own_and_every_path_of_it_exists():
+    paths = mutate_diff.scope(CHECKOUT)
+    assert "backend/utils" in paths
+    assert [p for p in paths if not (CHECKOUT / p).exists()] == []
 
 
 def test_native_windows_is_refused_before_any_work(monkeypatch, capsys):
     monkeypatch.setattr(mutate.platform, "system", lambda: "Windows")
-    monkeypatch.setattr(mutate_diff.subprocess, "run", pytest.fail)  # no fetch, no gh
-    assert mutate_diff.main(["--pr", "7"]) == 2
+    monkeypatch.setattr(mutate_diff.subprocess, "run", pytest.fail)  # no git
+    assert mutate_diff.main([]) == 2
     assert "WSL" in capsys.readouterr().err
 
 
-# `main`, against a real repository; mutmut's run is faked.
+# Against a real repository; mutmut's run is faked.
+
+
+def _base(repo) -> str:
+    return repo.git("merge-base", "origin/main", "HEAD").strip()
+
+
+def test_a_path_with_a_space_or_an_accent_is_read_as_it_is(repo):
+    path = "backend/utils/my dir/ação.py"
+    repo.write(path, "def f(x):\n    return x\n")
+    repo.commit()
+    repo.git("update-ref", "refs/remotes/origin/main", "HEAD")
+    repo.edit(path, "return x", "return x + 1")
+    assert mutate_diff.changed_lines(repo.root, _base(repo), ["backend/utils"]) == {path: {2}}
+    assert list(mutate_diff.plan(repo.root, _base(repo)).functions) == [
+        "utils.my dir.ação.x_f__mutmut_*"
+    ]
+
+
+def test_a_users_git_config_does_not_change_what_is_read(repo):
+    for key, value in (("diff.noprefix", "true"), ("color.diff", "always")):
+        repo.git("config", key, value)
+    repo.git("config", "diff.interHunkContext", "20")  # would join both hunks into one
+    repo.edit(GUARD, "LIMIT = 3", "LIMIT = 4")
+    repo.edit(GUARD, "1 + 1", "1 + 2")
+    assert mutate_diff.changed_lines(repo.root, _base(repo), [GUARD]) == {GUARD: {5, 24}}
+
+
+def test_only_what_the_working_tree_still_holds_in_mutmuts_scope_is_read(repo):
+    repo.edit("backend/services/fuel.py", "n * 2", "n * 3")  # outside the scope
+    repo.write("backend/utils/notes.txt", "not Python\n")
+    (repo.root / GUARD).unlink()
+    assert mutate_diff.changed_lines(repo.root, _base(repo), mutate_diff.scope(repo.root)) == {}
 
 
 @pytest.fixture
@@ -104,37 +143,44 @@ def runs(monkeypatch, repo) -> list[list[str]]:
 
     def run(names: list[str]) -> int:
         calls.append(names)
-        _results(repo.root, (repo.root / GUARD).read_text())
+        _results(repo.root, (repo.root / GUARD).read_text(), {SURVIVOR: 0})
         return 0
 
     monkeypatch.setattr(mutate, "main", run)
     return calls
 
 
-def test_main_mutates_the_changed_function_and_writes_the_block_into_the_pr(
-    repo, runs, monkeypatch
-):
+def test_main_mutates_the_changed_function_and_a_survivor_is_printed_not_failed(repo, runs, capsys):
     repo.edit(GUARD, '"admin"', '"owner"')  # allowed, nothing else
-    head = repo.git("rev-parse", "HEAD").strip()
-    edits: list[str] = []
-
-    def gh(*args, stdin=None):
-        edits.append(stdin) if "edit" in args else None
-        return head if "headRefOid" in args else "Why.\n\nCloses #7\n"
-
-    monkeypatch.setattr(mutate_diff, "_gh", gh)
-    assert mutate_diff.main(["--pr", "7"], root=repo.root) == 0
+    repo.commit()
+    assert mutate_diff.main([], root=repo.root) == 0
     assert runs == [[ALLOWED]]
-    [body] = edits
-    assert body.startswith("Why.") and "Closes #7" in body
-    assert block.parse(body).content == gate.hash_of([GUARD], gate.blobs(repo.root, [GUARD]))
+    assert f"  survived: {SURVIVOR}" in capsys.readouterr().out
 
 
-def test_a_dirty_tree_or_a_pr_at_another_commit_is_refused(monkeypatch):
-    status = {"status": "?? backend/tests/test_guard_new.py\n"}
-    monkeypatch.setattr(gate, "git", lambda root, cmd, *a: status.get(cmd, "a" * 40))
-    assert "commit or remove first" in mutate_diff._refusal(None, ENTRIES, None)
-    status.clear()
-    assert mutate_diff._refusal(None, ENTRIES, None) is None
-    monkeypatch.setattr(mutate_diff, "_gh", lambda *args, **kw: "0" * 40)
-    assert "push (or pull) first" in mutate_diff._refusal(None, ENTRIES, "7")
+def test_main_counts_what_is_not_committed_and_a_file_git_does_not_track(repo, runs):
+    repo.edit(GUARD, "value.strip()", "value.lstrip()")
+    repo.write("backend/utils/fresh.py", "def double(n):\n    return n * 2\n")
+    assert mutate_diff.main(["--no-run"], root=repo.root) == 2  # no results for them yet
+    assert runs == []
+    plan = mutate_diff.plan(repo.root, _base(repo))
+    assert list(plan.functions) == [
+        "utils.fresh.x_double__mutmut_*",
+        "utils.guard.xǁCheckerǁcheck__mutmut_*",
+    ]
+
+
+def test_main_runs_nothing_when_no_function_in_scope_changed(repo, runs, capsys):
+    repo.edit("backend/services/fuel.py", "n * 2", "n * 3")
+    repo.edit(GUARD, "LIMIT = 3", "LIMIT = 4")  # outside every function
+    assert mutate_diff.main([], root=repo.root) == 0
+    assert runs == [] and "changed no function" in capsys.readouterr().out
+
+
+def test_no_run_refuses_results_that_are_for_another_source(repo, runs, capsys):
+    _results(repo.root)
+    repo.edit(GUARD, '"admin"', '"owner"')
+    assert mutate_diff.main(["--no-run"], root=repo.root) == 2
+    assert runs == [] and "not for this source" in capsys.readouterr().err
+    _results(repo.root, (repo.root / GUARD).read_text())
+    assert mutate_diff.main(["--no-run"], root=repo.root) == 0

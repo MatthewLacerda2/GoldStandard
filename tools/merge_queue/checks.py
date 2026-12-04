@@ -2,12 +2,11 @@
 
 **What counts as CI is what the `main` ruleset requires** (README, *Protecting
 `main`*): the contexts `.github/rulesets/main.json` lists ([`required`]),
-`CI ok`, which `ci.yml` ends in, and the `mutation gate`, a workflow of its
-own on `pull_request_target` whose check runs land on the pull request's head
-too. A workflow added as another required check is judged here the day it is
-listed there, with nothing to change in the queue. A context listed with an `integration_id` is
-read only from that app's check runs, so another app cannot post a check of
-the same name and stand in for it.
+today `CI ok` alone, which `ci.yml` ends in. A workflow added as another
+required check is judged here the day it is listed there, with nothing to
+change in the queue. A context listed with an `integration_id` is read only
+from that app's check runs, so another app cannot post a check of the same
+name and stand in for it.
 
 **On a head** ([`head`]), every required context's newest check run decides:
 

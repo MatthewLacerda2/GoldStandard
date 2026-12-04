@@ -52,8 +52,8 @@ NATIVE_WINDOWS = (
     "[back-mutate] mutmut cannot run on native Windows (it forks a process per mutant).\n"
     "  Run it under WSL: clone the repo inside the WSL filesystem (~/..., not /mnt/c,\n"
     "  where every file read crosses into Windows), `make back-install`, start Postgres\n"
-    "  and export DATABASE_URL as for the tests, then the same command. Skipping is not\n"
-    "  an option in sensitive code: the `mutation gate` check stays red without the run."
+    "  and export DATABASE_URL as for the tests, then the same command. Code that needs\n"
+    "  the run still needs it: this refusal is no reason to skip it."
 )
 
 # Enough of pytest's report to hold an import error's traceback.
