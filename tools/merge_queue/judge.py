@@ -92,11 +92,9 @@ class Judge:
             for path, moved in review_triggers.GATED.items()
             if path in paths and moved(*self.clone.sides(head, path))
         ]
-        listed = self.clone.file(repo.UPSTREAM, review_triggers.SENSITIVE)
-        guarded = review_triggers.sensitive(listed)
         labels = self.labels.get(pull["number"], pull.get("labels", []))
         additions = pull.get("additions", 0)
-        return review_triggers.hits(paths, additions, labels, queries, gates, guarded)
+        return review_triggers.hits(paths, additions, labels, queries, gates)
 
     def review(self, pull: dict) -> list[str]:
         """Why its review lane is not satisfied; empty when it is (or it has none)."""

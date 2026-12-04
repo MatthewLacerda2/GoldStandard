@@ -10,7 +10,7 @@ import subprocess
 import asyncpg
 import pytest
 
-from tests.tools.gate_repo import CHECKOUT
+from tests.tools.scratch_repo import CHECKOUT
 from tools import mutate, mutation_db
 
 SECURITY = "utils.security.x_verify_password__mutmut_*"
@@ -36,7 +36,7 @@ def test_native_windows_is_sent_to_wsl_before_any_work(no_work, monkeypatch, cap
     monkeypatch.setattr(mutate.platform, "system", lambda: "Windows")
     assert mutate.main([SECURITY]) == 2
     err = capsys.readouterr().err
-    assert "WSL" in err and "/mnt/c" in err and "Skipping is not" in err
+    assert "WSL" in err and "/mnt/c" in err and "no reason to skip" in err
 
 
 def test_all_cannot_be_mixed_with_names(no_work):

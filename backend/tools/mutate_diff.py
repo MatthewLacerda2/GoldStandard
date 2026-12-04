@@ -1,38 +1,42 @@
-"""`make back-mutate-diff`: mutation on the sensitive functions a branch changed.
+"""`make back-mutate-diff`: mutation on the functions this branch changed.
 
-Finds the files of ``backend/mutation-sensitive.txt`` whose committed content
-differs from the merge base with ``origin/main``, the functions in them whose
-lines changed, and runs mutmut on every mutant of those functions and nothing
-else, through ``make back-mutate``'s driver (``tools/mutate.py``). Then it
-writes the ``## Mutation`` block the mutation gate reads
-(``tools/mutation_block.py``) to ``mutants/mutation-gate.md``, prints it, and
-with ``--pr N`` puts it in that PR's body, keeping the decisions that still
-hold.
+Finds the files mutmut mutates (``[tool.mutmut] source_paths`` in
+``pyproject.toml``) that differ from the merge base with ``origin/main``, the
+functions in them whose lines changed, and runs mutmut on every mutant of
+those functions and nothing else, through ``make back-mutate``'s driver
+(``tools/mutate.py``). Then it prints what the run found, for whoever ran it
+to judge: the count of each verdict, every mutant not killed, and every changed
+function mutmut makes no mutant of.
 
-- A changed function mutmut makes no mutant of (it skips a decorated one, so
-  every route handler) is a ``no mutant`` line; what changed outside the
-  functions is a ``module-level`` line; a guarded file deleted is a
-  ``deleted`` line. Each needs a decision, as a survivor does.
-- ``--no-run`` writes the block from the results already in ``mutants/``, as
+- It reads the working tree, the files mutmut itself mutates: a change not
+  committed yet counts, and so does a file git does not track yet.
+- A changed function with no mutant is one the run says nothing about, and is
+  listed: mutmut skips a decorated function (so every route handler), and one
+  in a nested class or under a module-level ``if``. What changed outside every
+  function (a constant, an import) is not listed.
+- It compares with the merge base with ``origin/main`` as this clone has it,
+  and says which commit that is: ``git fetch origin`` moves it.
+- ``--no-run`` prints the same from the results already in ``mutants/``, as
   they stand after rerunning one mutant alone (``make back-mutate ONLY=...``).
   It refuses results that are not for the current source of every function.
-- It refuses anything uncommitted or untracked under ``backend/`` or in a
-  guarded file: the block hashes the commit, and a killing test left out of
-  the push would vouch for a mutant nobody else can. With ``--pr`` it also
-  refuses when the PR's head on GitHub is another commit.
 
-Exit status: mutmut's when it fails, 2 on a refusal, 1 while a line still needs
-a decision, 0 otherwise. Usage, from ``backend/`` (needs Postgres up)::
+Exit status: mutmut's when it fails, 2 on a refusal (no merge base, a file in
+scope that does not parse, stale results), 0 otherwise. A mutant that
+survived is something to read, never a failure. Usage, from ``backend/``
+(needs Postgres up)::
 
-    python -m tools.mutate_diff --pr 123    # run, and write the block into PR #123
-    python -m tools.mutate_diff --no-run    # rewrite it from the existing results
+    python -m tools.mutate_diff             # run, and print what was found
+    python -m tools.mutate_diff --no-run    # print it from the existing results
 
 What to do with a survivor: backend/CLAUDE.md, "Mutation testing".
 """
 
+import ast
 import json
 import subprocess
 import sys
+import tomllib
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -41,11 +45,26 @@ from mutmut.stats import status_by_exit_code
 from mutmut.utils.format_utils import mangled_name_from_mutant_name
 
 from tools import mutate
-from tools import mutation_block as block
-from tools import mutation_gate as gate
 from tools import mutation_source as source
 
-REPORT = Path("backend") / "mutants" / "mutation-gate.md"
+BASE_REF = "origin/main"
+# Paths as they are: unquoted, a non-ASCII name included.
+GIT = ("git", "-c", "core.quotePath=false")
+# Pinned against a user's git config: the prefixes `mutation_source` reads,
+# and hunks that hold changed lines only.
+DIFF = (
+    "diff",
+    "--no-color",
+    "--no-ext-diff",
+    "--no-renames",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+    "--inter-hunk-context=0",
+    "-U0",
+)
+# A mutant in any other state is listed for the reader.
+SETTLED = frozenset({"killed", "caught by type check"})
+_ALL_MUTANTS = "__mutmut_*"
 
 
 @dataclass
@@ -55,14 +74,17 @@ class Planned:
     path: str
     function: str  # as mutmut's results key it: `x_name`
     mutants: int
-    source: str  # our hash of its text, for carrying decisions
-    mutmut_hash: str  # mutmut's, for telling stale results apart
+    mutmut_hash: str  # of its source, for telling stale results apart
+
+
+class Unreadable(Exception):
+    """A file in scope that does not parse: nothing in it can be planned."""
 
 
 @dataclass
 class Plan:
     functions: dict[str, Planned] = field(default_factory=dict)  # glob -> function
-    unmutated: list[block.Decision] = field(default_factory=list)
+    unmutated: list[str] = field(default_factory=list)  # changed, with no mutant
 
 
 def plan_file(plan: Plan, path: str, text: str, lines: set[int]) -> None:
@@ -70,43 +92,65 @@ def plan_file(plan: Plan, path: str, text: str, lines: set[int]) -> None:
 
     The mutants are mutmut's own (``mutate_file_contents``, what ``mutmut run``
     writes into ``mutants/``), so whatever mutmut skips agrees with the run."""
-    changed = source.changed_functions(text, lines)
-    ours = source.function_sources(text)
+    try:
+        ast.parse(text)
+    except SyntaxError as error:
+        raise Unreadable(f"{path}, line {error.lineno}: {error.msg}") from error
     mutated = mutate_file_contents(path, text)
-    per_function: dict[str, int] = {}
-    for mutant in mutated.mutant_names:
-        function = mangled_name_from_mutant_name(mutant)
-        per_function[function] = per_function.get(function, 0) + 1
+    per_function = Counter(mangled_name_from_mutant_name(m) for m in mutated.mutant_names)
     module = source.module_name(path)
-    for function in changed:
+    for function in source.changed_functions(text, lines):
         if n := per_function.get(function):
             theirs = mutated.hash_by_function_name.get(function, "")
-            planned = Planned(path, function, n, ours[function], theirs)
-            plan.functions[f"{module}.{function}__mutmut_*"] = planned
+            glob = f"{module}.{function}{_ALL_MUTANTS}"
+            plan.functions[glob] = Planned(path, function, n, theirs)
         else:
-            name = gate.no_mutant_name(f"{module}.{function}", ours[function])
-            plan.unmutated.append(block.Decision(block.NO_MUTANT, name))
+            plan.unmutated.append(f"{module}.{function}")
+    plan.unmutated += [f"{module}.{name}" for name in source.stray_functions(text, lines)]
 
 
-def plan(root: Path, base: str, paths: list[str], entries: list[str]) -> Plan:
-    """What to run over the touched sensitive ``.py`` files that still exist
-    (the gate's own files are hashed, never mutated). Each is read as ``HEAD``
-    has it, the blob the gate hashes, not as the working tree spells it."""
+def _git(root: Path, *args: str) -> str:
+    return subprocess.run(
+        [*GIT, *args], cwd=root, capture_output=True, text=True, check=True
+    ).stdout
+
+
+def scope(root: Path) -> list[str]:
+    """The paths mutmut mutates, from the repository's root."""
+    config = tomllib.loads((root / "backend" / "pyproject.toml").read_text(encoding="utf-8"))
+    return [f"backend/{path}" for path in config["tool"]["mutmut"]["source_paths"]]
+
+
+def changed_lines(root: Path, base: str, paths: list[str]) -> dict[str, set[int]]:
+    """Each Python file under ``paths`` the working tree holds that differs
+    from ``base``, with its changed lines: every line of a file git does not
+    track yet."""
+    found = source.diff_lines(_git(root, *DIFF, base, "--", *paths))
+    untracked = _git(root, "ls-files", "--others", "--exclude-standard", "-z", "--", *paths)
+    for path in untracked.split("\0"):
+        if path.endswith(".py"):
+            lines = (root / path).read_text(encoding="utf-8").count("\n") + 1
+            found[path] = set(range(1, lines + 1))
+    return {p: n for p, n in found.items() if p.endswith(".py") and (root / p).is_file()}
+
+
+def plan(root: Path, base: str) -> Plan:
+    """What to run: the functions the working tree changed since ``base`` in
+    the files mutmut mutates."""
     result = Plan()
-    present = gate.blobs(root, paths)
-    sources = [
-        p for p in paths if p in present and p.endswith(".py") and gate.is_sensitive(p, entries)
-    ]
-    lines = gate.file_lines(root, base, sources)
-    texts = gate.read_many(root, [f"HEAD:{p}" for p in sources]) if sources else {}
-    for path in sources:
-        plan_file(result, path, texts[f"HEAD:{path}"], lines.get(path, source.Lines()).new)
+    for path, lines in sorted(changed_lines(root, base, scope(root)).items()):
+        plan_file(result, path, (root / path).read_text(encoding="utf-8"), lines)
     return result
 
 
 def _meta(root: Path, path: str) -> dict:
+    """mutmut's results for one file; none when they are missing or cut off
+    mid-write, which [`verdicts`] then calls stale."""
     meta = root / "backend" / "mutants" / f"{path.removeprefix('backend/')}.meta"
-    return json.loads(meta.read_text()) if meta.is_file() else {}
+    try:
+        return json.loads(meta.read_text()) if meta.is_file() else {}
+    except json.JSONDecodeError:
+        return {}
 
 
 def verdicts(root: Path, work: Plan) -> tuple[dict[str, str], list[str]]:
@@ -122,88 +166,55 @@ def verdicts(root: Path, work: Plan) -> tuple[dict[str, str], list[str]]:
         fresh = meta.get("hash_by_function_name", {}).get(planned.function) == planned.mutmut_hash
         complete = len(codes) == planned.mutants and None not in codes.values()
         if not (fresh and complete):
-            stale.append(glob.removesuffix("__mutmut_*"))
+            stale.append(glob.removesuffix(_ALL_MUTANTS))
     return found, stale
 
 
-def report(
-    paths: list[str], content: str, work: Plan, found: dict[str, str], diff: gate.Expected
-) -> block.Report:
-    """The block for a run: ``found`` the verdicts, ``diff`` what the gate
-    computes from the diff (its ``deleted`` and ``module-level`` lines)."""
-    counts: dict[str, int] = {}
-    for status in found.values():
-        counts[status] = counts.get(status, 0) + 1
-    survivors = [
-        block.Decision(status, name)
-        for name, status in sorted(found.items())
-        if status not in block.SETTLED
-    ]
-    return block.Report(
-        content=content,
-        files=paths,
-        mutated={
-            g.removesuffix("__mutmut_*"): (p.mutants, p.source) for g, p in work.functions.items()
-        },
-        counts=counts,
-        lines=survivors + work.unmutated + diff.lines,
-    )
+def summary(work: Plan, found: dict[str, str]) -> str:
+    """What the run found, as the lines printed: the count of each verdict,
+    then every mutant not killed and every changed function with no mutant."""
+    lines = []
+    if work.functions:
+        counts = Counter(found.values())
+        tally = " · ".join(f"{n} {status}" for status, n in sorted(counts.items()))
+        lines.append(
+            f"[back-mutate-diff] {len(found)} mutant(s) of {len(work.functions)} changed"
+            f" function(s): {tally}"
+        )
+        lines += [f"  {s}: {name}" for name, s in sorted(found.items()) if s not in SETTLED]
+    if work.unmutated:
+        lines.append(
+            "[back-mutate-diff] changed, with no mutant (decorated, in a nested class,"
+            " under a module-level `if`, or nothing in it to mutate), so the run says"
+            " nothing about:"
+        )
+        lines += [f"  {name}" for name in work.unmutated]
+    return "\n".join(lines)
 
 
-def _gh(*args: str, stdin: str | None = None) -> str:
-    return subprocess.run(
-        ["gh", *args], cwd=gate.REPO_ROOT, input=stdin, capture_output=True, text=True, check=True
-    ).stdout
-
-
-def dirty(status: str, entries: list[str]) -> list[str]:
-    """Of ``git status --porcelain``, the paths under ``backend/`` or guarded
-    anywhere: what the block's hash would not see."""
-    paths = (line[3:].split(" -> ")[-1] for line in status.splitlines())
-    return sorted(p for p in paths if p.startswith("backend/") or gate.guarded(p, entries))
-
-
-def _write_report(root: Path, result: block.Report) -> None:
-    (root / REPORT).parent.mkdir(parents=True, exist_ok=True)
-    (root / REPORT).write_text(block.render(result) + "\n")
-
-
-def _refusal(root: Path, entries: list[str], pr: str | None) -> str | None:
-    status = gate.git(root, "status", "--porcelain", "--untracked-files=all")
-    if found := dirty(status, entries):
-        return f"commit or remove first: {', '.join(found)}"
-    here = gate.git(root, "rev-parse", "HEAD").strip()
-    if pr:
-        there = _gh("pr", "view", pr, "--json", "headRefOid", "-q", ".headRefOid").strip()
-        if there != here:
-            return (
-                f"PR #{pr} is at {there[:12]}, this checkout at {here[:12]}: push (or pull) first"
-            )
-    return None
-
-
-def main(argv: list[str], root: Path = gate.REPO_ROOT) -> int:
+def main(argv: list[str], root: Path = mutate.REPO_ROOT) -> int:
     if mutate.native_windows():
         return 2
-    pr = gate.option(argv, "--pr")
-    # The gate takes its merge base and its list from `main` as GitHub has it.
-    if subprocess.run(["git", "fetch", "--quiet", "origin", "main"], cwd=root).returncode:
-        print("[back-mutate-diff] could not fetch origin/main; using the local copy")
-    base = gate.merge_base(root, gate.BASE_REF)
-    entries = gate.sensitive_entries(root, gate.BASE_REF, base=base)
-    if refusal := _refusal(root, entries, pr):
-        print(f"[back-mutate-diff] {refusal}", file=sys.stderr)
+    try:
+        base = _git(root, "merge-base", BASE_REF, "HEAD").strip()
+    except subprocess.CalledProcessError:
+        print(
+            f"[back-mutate-diff] no merge base with {BASE_REF}: git fetch origin", file=sys.stderr
+        )
         return 2
-    paths = gate.touched(root, base, entries)
-    if not paths:
-        print("[back-mutate-diff] the branch touches no guarded path; the PR needs no block")
+    print(f"[back-mutate-diff] against {base[:9]}, the merge base with {BASE_REF} in this clone")
+    try:
+        work = plan(root, base)
+    except Unreadable as error:
+        print(f"[back-mutate-diff] cannot plan, {error}", file=sys.stderr)
+        return 2
+    if not work.functions and not work.unmutated:
+        print("[back-mutate-diff] the branch changed no function in the files mutmut mutates")
         return 0
-    work = plan(root, base, paths, entries)
-    print(
-        f"[back-mutate-diff] changed functions with mutants: {', '.join(work.functions) or 'none'}"
-    )
-    if work.functions and "--no-run" not in argv and (code := mutate.main(list(work.functions))):
-        return code
+    if work.functions:
+        print(f"[back-mutate-diff] changed functions with mutants: {', '.join(work.functions)}")
+        if "--no-run" not in argv and (code := mutate.main(list(work.functions))):
+            return code
     found, stale = verdicts(root, work)
     if stale:
         print(
@@ -212,17 +223,8 @@ def main(argv: list[str], root: Path = gate.REPO_ROOT) -> int:
             file=sys.stderr,
         )
         return 2
-    blob_of = gate.blobs(root, paths)
-    diff = gate.expected(root, base, paths, entries, blob_of=blob_of)
-    result = report(paths, gate.hash_of(paths, blob_of), work, found, diff)
-    _write_report(root, result)  # first: a `gh` failure must not lose a long run
-    if pr:
-        body = block.splice(_gh("pr", "view", pr, "--json", "body", "-q", ".body"), result)
-        _write_report(root, result)  # with the decisions the body carried
-        _gh("pr", "edit", pr, "--body-file", "-", stdin=body)
-        print(f"[back-mutate-diff] wrote the block into PR #{pr}")
-    print(f"\n{block.render(result)}\n\n[back-mutate-diff] written to {REPORT}")
-    return 1 if result.undecided else 0
+    print(summary(work, found))
+    return 0
 
 
 if __name__ == "__main__":
