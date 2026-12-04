@@ -10,14 +10,18 @@ function mutmut makes no mutant of.
 
 - It reads the working tree, the files mutmut itself mutates: a change not
   committed yet counts, and so does a file git does not track yet.
-- A changed function with no mutant is one the run says nothing about: mutmut
-  skips a decorated function, so every route handler. So is what changed
-  outside every function (a constant, an import), which is not listed.
+- A changed function with no mutant is one the run says nothing about, and is
+  listed: mutmut skips a decorated function (so every route handler), and one
+  in a nested class or under a module-level ``if``. What changed outside every
+  function (a constant, an import) is not listed.
+- It compares with the merge base with ``origin/main`` as this clone has it,
+  and says which commit that is: ``git fetch origin`` moves it.
 - ``--no-run`` prints the same from the results already in ``mutants/``, as
   they stand after rerunning one mutant alone (``make back-mutate ONLY=...``).
   It refuses results that are not for the current source of every function.
 
-Exit status: mutmut's when it fails, 2 on a refusal, 0 otherwise. A mutant that
+Exit status: mutmut's when it fails, 2 on a refusal (no merge base, a file in
+scope that does not parse, stale results), 0 otherwise. A mutant that
 survived is something to read, never a failure. Usage, from ``backend/``
 (needs Postgres up)::
 
@@ -27,6 +31,7 @@ survived is something to read, never a failure. Usage, from ``backend/``
 What to do with a survivor: backend/CLAUDE.md, "Mutation testing".
 """
 
+import ast
 import json
 import subprocess
 import sys
@@ -72,6 +77,10 @@ class Planned:
     mutmut_hash: str  # of its source, for telling stale results apart
 
 
+class Unreadable(Exception):
+    """A file in scope that does not parse: nothing in it can be planned."""
+
+
 @dataclass
 class Plan:
     functions: dict[str, Planned] = field(default_factory=dict)  # glob -> function
@@ -83,6 +92,10 @@ def plan_file(plan: Plan, path: str, text: str, lines: set[int]) -> None:
 
     The mutants are mutmut's own (``mutate_file_contents``, what ``mutmut run``
     writes into ``mutants/``), so whatever mutmut skips agrees with the run."""
+    try:
+        ast.parse(text)
+    except SyntaxError as error:
+        raise Unreadable(f"{path}, line {error.lineno}: {error.msg}") from error
     mutated = mutate_file_contents(path, text)
     per_function = Counter(mangled_name_from_mutant_name(m) for m in mutated.mutant_names)
     module = source.module_name(path)
@@ -93,6 +106,7 @@ def plan_file(plan: Plan, path: str, text: str, lines: set[int]) -> None:
             plan.functions[glob] = Planned(path, function, n, theirs)
         else:
             plan.unmutated.append(f"{module}.{function}")
+    plan.unmutated += [f"{module}.{name}" for name in source.stray_functions(text, lines)]
 
 
 def _git(root: Path, *args: str) -> str:
@@ -130,8 +144,13 @@ def plan(root: Path, base: str) -> Plan:
 
 
 def _meta(root: Path, path: str) -> dict:
+    """mutmut's results for one file; none when they are missing or cut off
+    mid-write, which [`verdicts`] then calls stale."""
     meta = root / "backend" / "mutants" / f"{path.removeprefix('backend/')}.meta"
-    return json.loads(meta.read_text()) if meta.is_file() else {}
+    try:
+        return json.loads(meta.read_text()) if meta.is_file() else {}
+    except json.JSONDecodeError:
+        return {}
 
 
 def verdicts(root: Path, work: Plan) -> tuple[dict[str, str], list[str]]:
@@ -165,8 +184,9 @@ def summary(work: Plan, found: dict[str, str]) -> str:
         lines += [f"  {s}: {name}" for name, s in sorted(found.items()) if s not in SETTLED]
     if work.unmutated:
         lines.append(
-            "[back-mutate-diff] changed, with no mutant (decorated, or nothing in it to"
-            " mutate), so the run says nothing about:"
+            "[back-mutate-diff] changed, with no mutant (decorated, in a nested class,"
+            " under a module-level `if`, or nothing in it to mutate), so the run says"
+            " nothing about:"
         )
         lines += [f"  {name}" for name in work.unmutated]
     return "\n".join(lines)
@@ -175,7 +195,19 @@ def summary(work: Plan, found: dict[str, str]) -> str:
 def main(argv: list[str], root: Path = mutate.REPO_ROOT) -> int:
     if mutate.native_windows():
         return 2
-    work = plan(root, _git(root, "merge-base", BASE_REF, "HEAD").strip())
+    try:
+        base = _git(root, "merge-base", BASE_REF, "HEAD").strip()
+    except subprocess.CalledProcessError:
+        print(
+            f"[back-mutate-diff] no merge base with {BASE_REF}: git fetch origin", file=sys.stderr
+        )
+        return 2
+    print(f"[back-mutate-diff] against {base[:9]}, the merge base with {BASE_REF} in this clone")
+    try:
+        work = plan(root, base)
+    except Unreadable as error:
+        print(f"[back-mutate-diff] cannot plan, {error}", file=sys.stderr)
+        return 2
     if not work.functions and not work.unmutated:
         print("[back-mutate-diff] the branch changed no function in the files mutmut mutates")
         return 0

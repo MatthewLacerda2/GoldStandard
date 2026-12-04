@@ -3,8 +3,10 @@ the skill's *When* names no path the list misses."""
 
 from __future__ import annotations
 
+import ast
 import json
 import re
+import tomllib
 import unittest
 from pathlib import Path
 
@@ -95,6 +97,29 @@ class CommandLine(unittest.TestCase):
     def test_it_prints_the_triggers_or_says_none(self) -> None:
         self.assertEqual(review_triggers.main(["Makefile\n"]), "CI and the gates: Makefile")
         self.assertIn("no trigger", review_triggers.main(["README.md\n"]))
+
+
+class AuthIsMutated(unittest.TestCase):
+    def test_every_auth_file_that_holds_a_function_is_in_mutmuts_scope(self) -> None:
+        # backend/CLAUDE.md asks for a mutation run on a branch that changes auth
+        # code; `make back-mutate-diff` reads only `[tool.mutmut] source_paths`,
+        # so auth code outside them would get "changed no function".
+        root = SKILL.parents[3]
+        config = tomllib.loads((root / "backend/pyproject.toml").read_text(encoding="utf-8"))
+        scope = [f"backend/{path}" for path in config["tool"]["mutmut"]["source_paths"]]
+        for path in review_triggers.TRIGGERS["auth"]:
+            if not path.endswith(".py"):
+                continue
+            tree = ast.parse((root / path).read_text(encoding="utf-8"))
+            if not any(
+                isinstance(n, ast.FunctionDef | ast.AsyncFunctionDef) for n in ast.walk(tree)
+            ):
+                continue
+            with self.subTest(path):
+                self.assertTrue(
+                    any(path == s or path.startswith(f"{s}/") for s in scope),
+                    f"{path} is auth code mutmut never mutates: add it to source_paths",
+                )
 
 
 if __name__ == "__main__":

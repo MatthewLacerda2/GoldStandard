@@ -85,3 +85,27 @@ def module_name(path: str) -> str:
 
 def changed_functions(source: str, lines: set[int]) -> list[str]:
     return [s.name for s in function_spans(source) if any(s.first <= n <= s.last for n in lines)]
+
+
+def stray_functions(source: str, lines: set[int]) -> list[str]:
+    """The changed functions mutmut makes no mutant of because of where they
+    sit: in a nested class, or under a module-level ``if`` or ``try``. Each is
+    named by the classes around it (``Outer.Inner.deep``). A function nested in
+    one mutmut mutates is not one of them: its lines are that one's."""
+    spans = function_spans(source)
+    found: list[str] = []
+
+    def visit(node: ast.AST, around: list[str]) -> None:
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.ClassDef):
+                visit(child, [*around, child.name])
+            elif isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef):
+                first, last = child.lineno, child.end_lineno or child.lineno
+                held = any(s.first <= first and last <= s.last for s in spans)
+                if not held and any(first <= n <= last for n in lines):
+                    found.append(".".join([*around, child.name]))
+            else:
+                visit(child, around)
+
+    visit(ast.parse(source), [])
+    return found

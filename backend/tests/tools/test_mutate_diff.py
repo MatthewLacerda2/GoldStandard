@@ -39,6 +39,32 @@ def test_a_changed_function_mutmut_skips_is_named_as_unmutated():
     assert plan.functions == {} and plan.unmutated == ["utils.guard.x_decorated"]
 
 
+STRAY = """\
+class Outer:
+    class Inner:
+        def deep(self):
+            return 1 + 1
+
+
+if True:
+
+    def gated():
+        return 2 + 2
+"""
+
+
+def test_a_changed_function_mutmut_skips_for_where_it_sits_is_named_as_unmutated():
+    plan = _plan(STRAY, {4, 10})
+    assert plan.functions == {}
+    assert plan.unmutated == ["utils.guard.Outer.Inner.deep", "utils.guard.gated"]
+    assert _plan(STRAY, {1}).unmutated == []  # a changed class line is no function
+
+
+def test_a_file_in_scope_that_does_not_parse_is_named():
+    with pytest.raises(mutate_diff.Unreadable, match=f"{GUARD}, line 2"):
+        _plan("def f(n):\n    return n * (2\n", {2})
+
+
 def test_a_line_removed_from_inside_a_function_is_a_change_to_it():
     diff = f"diff --git a/{GUARD} b/{GUARD}\n--- a/{GUARD}\n+++ b/{GUARD}\n@@ -10 +9,0 @@\n-x\n"
     assert source.diff_lines(diff) == {GUARD: {9, 10}}
@@ -65,6 +91,13 @@ def test_verdicts_are_read_from_mutmuts_results(tmp_path):
     found, stale = mutate_diff.verdicts(tmp_path, _plan(GUARD_SOURCE, {9}))
     assert stale == [] and found[SURVIVOR] == "survived"
     assert set(found.values()) == {"killed", "survived"}
+
+
+def test_results_cut_off_mid_write_are_stale_not_a_crash(tmp_path):
+    _results(tmp_path)
+    meta = tmp_path / "backend" / "mutants" / "utils" / "guard.py.meta"
+    meta.write_text(meta.read_text()[:40])
+    assert mutate_diff.verdicts(tmp_path, _plan(GUARD_SOURCE, {9}))[1] == ["utils.guard.x_allowed"]
 
 
 def test_results_for_another_source_or_short_of_a_verdict_are_stale(tmp_path):
@@ -168,6 +201,20 @@ def test_main_counts_what_is_not_committed_and_a_file_git_does_not_track(repo, r
         "utils.fresh.x_double__mutmut_*",
         "utils.guard.xǁCheckerǁcheck__mutmut_*",
     ]
+
+
+def test_main_says_which_base_it_compared_with(repo, runs, capsys):
+    mutate_diff.main([], root=repo.root)
+    assert f"against {_base(repo)[:9]}, the merge base with origin/main" in capsys.readouterr().out
+
+
+def test_main_refuses_without_a_merge_base_or_a_file_that_parses(repo, runs, capsys):
+    repo.edit(GUARD, "1 + 1", "1 + (1")
+    assert mutate_diff.main([], root=repo.root) == 2
+    assert f"cannot plan, {GUARD}, line" in capsys.readouterr().err
+    repo.git("update-ref", "-d", "refs/remotes/origin/main")
+    assert mutate_diff.main([], root=repo.root) == 2
+    assert runs == [] and "git fetch origin" in capsys.readouterr().err
 
 
 def test_main_runs_nothing_when_no_function_in_scope_changed(repo, runs, capsys):
