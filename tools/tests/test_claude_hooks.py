@@ -336,5 +336,13 @@ class Wiring(unittest.TestCase):
         self.assertEqual(defined, {"coder", "reviewer", "merge-fixer"})
 
 
+class NoAttribution(unittest.TestCase):
+    def test_attribution_is_empty_in_the_object_form(self) -> None:
+        # The object form: an older Claude Code rejects a bare `false` and skips
+        # the whole file, hooks included.
+        settings = json.loads((CLAUDE / "settings.json").read_text())
+        self.assertEqual(settings["attribution"], {"commit": "", "pr": "", "sessionUrl": False})
+
+
 if __name__ == "__main__":
     unittest.main()
