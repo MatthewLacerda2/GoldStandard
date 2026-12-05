@@ -22,7 +22,8 @@ change that merges unchecked and turns `main` red.
 
 Every tracked file is either claimed by a layer or listed in `UNGATED`, and
 `tools/tests/test_ci_paths.py` holds the repository to that, so a new top-level
-folder cannot slip past every gate unnoticed.
+folder cannot slip past every gate unnoticed. `tools/layer_reads.py` checks
+`LAYERS` against the files each layer's code reads.
 
 An empty or unreadable diff runs everything: there is nothing to say it was
 safe to skip.
