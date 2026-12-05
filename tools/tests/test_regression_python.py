@@ -1,6 +1,6 @@
 """Which interpreter `make regression` runs the backend's tests with, and the
 refusal when it cannot: the Makefile's `PYTHON` as the backend gates take it
-(relative to backend/), or, left unset, backend/'s venv."""
+(relative to backend/). Its default is `test_back_pins.py`'s."""
 
 from __future__ import annotations
 
@@ -49,21 +49,13 @@ class Interpreter(unittest.TestCase):
             self.assertEqual(regression.interpreter(self.head, python), python)
         self.assertEqual(regression.interpreter(self.head, "~/py"), str(Path.home() / "py"))
 
-    def test_the_default_is_the_venv_when_there_is_one(self) -> None:
-        self.assertEqual(regression.interpreter(self.head, None), regression.DEFAULT_PYTHON)
-        venv = self.head / regression.VENV
-        venv.parent.mkdir(parents=True)
-        venv.touch()
-        self.assertEqual(regression.interpreter(self.head, None), str(venv))
-        self.assertEqual(regression.interpreter(self.head, ""), str(venv))
-
 
 class Makefile(unittest.TestCase):
-    def test_python_is_passed_only_when_it_is_set(self) -> None:
-        self.assertNotIn("--python", dry_run())
-        self.assertNotIn("--python", dry_run("PYTHON="))
+    def test_the_makefiles_python_is_passed(self) -> None:
+        self.assertIn("--python ", dry_run())
+        self.assertNotIn("--python", dry_run("PYTHON="))  # the tool's refusal, not argparse's
         self.assertIn("--python .venv/bin/python ", dry_run("PYTHON=.venv/bin/python"))
-        self.assertIn("--python .venv/bin/python ", dry_run(PYTHON=".venv/bin/python"))
+        self.assertIn("--python python ", dry_run(PYTHON="python"))
 
     def test_the_requirement_files_are_back_pins(self) -> None:
         checked = back_pins("back-pins")[0].split("tools/pins.py ")[1].split()
@@ -125,6 +117,12 @@ class Unready(ScratchRepository):
         code, out = self.run_with(str(plain))
         self.assert_refused_up_front(code)
         self.assertIn(f"{plain} is not executable", out)
+
+    def test_no_interpreter_refuses_once_a_backend_test_is_owed(self) -> None:
+        self.pin("1.0")
+        code, out = self.run_with("")
+        self.assert_refused_up_front(code)
+        self.assertIn("Pass --python, as the Makefile does", out)
 
     def test_no_requirement_file_refuses(self) -> None:
         self.pin("1.0")

@@ -1,8 +1,13 @@
 # Single task runner. CI invokes these exact targets so local and CI never drift.
-# Override the interpreter in CI with: make backend PYTHON=python
-# Locally a venv is used: make backend PYTHON=.venv/bin/python (README, Getting started).
+# The backend gates run with backend/'s venv once `make back-install` has made
+# it, else python3.14; PYTHON is relative to backend/, where they run. Every
+# backend target, the pre-commit hook and `make regression` read this one
+# default. CI has no venv and passes PYTHON=python. `make back-install` builds
+# the venv with VENV_PYTHON, never with the venv itself, so it can always
+# rebuild a broken one.
 
-PYTHON ?= python3.14
+PYTHON ?= $(if $(wildcard backend/.venv/bin/python),.venv/bin/python,python3.14)
+VENV_PYTHON ?= python3.14
 BUN    ?= bun
 # tools/ code is stdlib-only, so it runs on a plain interpreter of its own
 # (PYTHON may be a path relative to backend/), and docs-lint and the tools
@@ -110,7 +115,7 @@ back-mutate-diff:
 	cd backend && $(PYTHON) -m tools.mutate_diff $(if $(NO_RUN),--no-run)
 
 back-install:
-	cd backend && $(PYTHON) -m venv --clear .venv
+	cd backend && $(VENV_PYTHON) -m venv --clear .venv
 	cd backend && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 
 # ---------------------------------------------------------------------------
@@ -255,16 +260,15 @@ tools-fix: tools-ruff
 # close) and takes the base this branch left;
 # BASE=<sha> names the base, and alone runs the changed tests on it whatever
 # they fix. It judges the head commit, so commit first. Backend tests run with
-# $(PYTHON) as the backend gates take it (relative to backend/), or, left unset
-# or empty, backend/'s venv, else python3.14; an interpreter off the pins
-# (back-pins) refuses the run. They reach the database `make back-test` does
-# (DATABASE_URL, or backend/.env, which is copied over); frontend tests install
-# the base's packages. CI runs the two steps apart, setting up only what `plan`
-# asks for in between: `regression-plan PR=N BASE=<sha>`, then
-# `regression-run BASE=<sha>`.
+# $(PYTHON) as the backend gates take it (relative to backend/); an
+# interpreter off the pins (back-pins) refuses the run. They reach the
+# database `make back-test` does (DATABASE_URL, or backend/.env, which is
+# copied over); frontend tests install the base's packages. CI runs the two
+# steps apart, setting up only what `plan` asks for in between:
+# `regression-plan PR=N BASE=<sha>`, then `regression-run BASE=<sha>`.
 .PHONY: regression regression-plan regression-run
 REGRESSION := $(TOOLS_PYTHON) tools/regression.py
-REGRESSION_TOOLS := $(if $(and $(filter-out file,$(origin PYTHON)),$(strip $(PYTHON))),--python $(PYTHON)) \
+REGRESSION_TOOLS := $(if $(strip $(PYTHON)),--python $(PYTHON)) \
 	$(foreach file,$(BACK_REQUIREMENTS),--requirement $(file)) --bun $(BUN)
 regression:
 	$(REGRESSION) check $(if $(PR),--pr $(PR)) $(if $(BASE),--base $(BASE)) $(REGRESSION_TOOLS)

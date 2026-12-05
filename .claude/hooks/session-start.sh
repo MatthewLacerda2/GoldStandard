@@ -125,7 +125,7 @@ case ":$PATH:" in *":$BUN_BIN:"*) ;; *) PATH="$BUN_BIN:$PATH" ;; esac  # for the
 step frontend frontend
 step setup setup
 step postgres postgres
-echo "session-start: backend gates run with the venv: make backend PYTHON=.venv/bin/python"
+echo "session-start: backend gates run with backend/.venv by default: make backend"
 
 if [ -z "${CLAUDE_ENV_FILE:-}" ]; then
     if [ -s "$ENV_FILE" ]; then

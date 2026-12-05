@@ -39,13 +39,6 @@ fi
 # otherwise act on this repository.
 unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY GIT_PREFIX
 
-# The backend gates run from backend/, so a PYTHON relative to it is fine.
-# Prefer the venv `make back-install` creates over the Makefile's default.
-if [ -z "${PYTHON:-}" ] && [ -x backend/.venv/bin/python ]; then
-	PYTHON=.venv/bin/python
-	export PYTHON
-fi
-
 if ! make --no-print-directory pre-commit STAGED_LAYERS="$STAGED_LAYERS"; then
 	no_verify
 	exit 1

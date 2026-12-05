@@ -142,9 +142,11 @@ cp .env.example .env
 # and merges and rebases settle the files `.gitattributes` names
 make setup
 
-# Backend gates (creates backend/.venv, installs, then lints/builds/tests)
+# Backend gates (creates backend/.venv, installs, then lints/builds/tests).
+# Every backend target, the commit hook and `make regression` run with that
+# venv once it exists; PYTHON=<interpreter> overrides it (CI passes python)
 make back-install
-make backend PYTHON=.venv/bin/python
+make backend
 
 # Frontend gates
 make front-install

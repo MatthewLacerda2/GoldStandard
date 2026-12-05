@@ -40,12 +40,12 @@ ends, however it ends.
 `REV` is the base: in CI the merge commit's first parent, `HEAD^1`. `check`
 without one takes where the branch left the pull request's base branch.
 
-Backend tests run with `--python`, which the Makefile passes only when
-`PYTHON` is set: a path relative to backend/, as the backend gates take it.
-Without one they run with backend/'s venv, else `python3.14`. Before any
-runs, `run` checks that interpreter against the head commit's pins, as
-`make back-pins` does on the files the Makefile passes (`--requirement`), and
-refuses the whole run, naming the interpreter, when it fails.
+Backend tests run with `--python`: the Makefile passes its `PYTHON`, a path
+relative to backend/ as the backend gates take it (backend/'s venv once there
+is one). Before any runs, `run` checks that interpreter against the head
+commit's pins, as `make back-pins` does on the files the Makefile passes
+(`--requirement`), and refuses the whole run, naming the interpreter, when it
+fails or when backend tests are owed and no `--python` was given.
 
 `tools/regression_github.py` has how GitHub is asked, and how a failed call
 is told apart: a number GitHub does not have, or no answer at all.
@@ -107,9 +107,6 @@ RUNNERS = {
     "frontend": ("vitest", "frontend"),
     "tools": ("unittest", "."),
 }
-# The interpreter backend tests run with when `--python` names none.
-VENV = "backend/.venv/bin/python"
-DEFAULT_PYTHON = "python3.14"
 # What `plan` tells the job: whether to run, and which layers to set up.
 OUTPUT_LAYERS = ("backend", "frontend")
 OUTPUTS = ("owed", *OUTPUT_LAYERS)
@@ -378,13 +375,9 @@ def local_base(head: Path, pull: dict) -> str:
     return git("merge-base", f"origin/{ref}", "HEAD", cwd=head).strip()
 
 
-def interpreter(head: Path, python: str | None) -> str:
+def interpreter(head: Path, python: str) -> str:
     """`--python` as the backend gates take `PYTHON`: a relative path is
-    backend/'s, and `~` is the home folder. Without one (or an empty one), the
-    venv `make back-install` makes, as the pre-commit hook does, or else the
-    Makefile's default."""
-    if not python:
-        return str(head / VENV) if (head / VENV).is_file() else DEFAULT_PYTHON
+    backend/'s, and `~` is the home folder."""
     python = os.path.expanduser(python)
     return (
         str(head / "backend" / python) if "/" in python and not python.startswith("/") else python
@@ -397,6 +390,11 @@ def backend_ready(head: Path, python: str, requirements: list[str]) -> list[str]
     files `make back-pins` checks, which the Makefile passes). Each backend
     test would otherwise "not import" on the base, which blames the test for
     the interpreter."""
+    if not python:
+        return [
+            "the backend's tests need an interpreter, so none was run on the base.",
+            "Pass --python, as the Makefile does with its PYTHON.",
+        ]
     why = (
         pins_problem(head, python, requirements)
         if requirements
@@ -407,8 +405,8 @@ def backend_ready(head: Path, python: str, requirements: list[str]) -> list[str]
     return [
         f"the backend's tests cannot run with {python}, so none was run on the base.",
         why,
-        "Run `make back-install`, or pass the PYTHON the backend gates take"
-        " (relative to backend/, such as PYTHON=.venv/bin/python).",
+        "Run `make back-install`, or pass a PYTHON on the pins (relative to"
+        " backend/, as the backend gates take it).",
     ]
 
 
@@ -440,9 +438,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("step", choices=("plan", "run", "check"))
     parser.add_argument("--pr", type=int, help="the pull request (plan, check)")
     parser.add_argument("--base", help="the base commit (default for check: the merge-base)")
-    parser.add_argument(
-        "--python", help=f"Python with backend/'s deps (default: {VENV}, else {DEFAULT_PYTHON})"
-    )
+    parser.add_argument("--python", help="Python with backend/'s deps (run, check)")
     parser.add_argument(
         "--requirement",
         action="append",
@@ -459,7 +455,7 @@ def main(argv: list[str]) -> int:
     if args.step == "check" and not (args.pr or args.base):
         parser.error("check needs --pr, --base, or both")
     head = Path(git("rev-parse", "--show-toplevel", cwd=Path.cwd()).strip())
-    python = interpreter(head, args.python)
+    python = interpreter(head, args.python or "")
     if git("status", "--porcelain", "--untracked-files=no", cwd=head).strip():
         print("note: uncommitted changes are not judged; the head commit is.")
     if args.step == "run" or not args.pr:
