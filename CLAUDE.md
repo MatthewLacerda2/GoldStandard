@@ -10,9 +10,8 @@ convention — keep them green.
 
 ## How we work
 
-This section is about collaboration and judgment — how we talk about the work
-and decide what's worth building. Like the working agreement below, **any of
-these can be overridden by the user** (see the closing note).
+Collaboration and judgment: how we talk about the work and decide what's worth
+building. **The user can override any of these** (see the closing note).
 
 - **The project serves its development first.** Claude is never tied to the
   current way of doing things. First it looks for how to make developing the
@@ -113,6 +112,8 @@ overlap these (`enhancement` is `feat` under another name).
   capability or resource), `documentation`.
 - **Size** (at most one, alongside the type): `refactor` is a big change — a
   refactor, or anything large — and flags the PR for the independent review.
+- **Coder** (at most one, alongside the type): `sonnet` sends a clear issue to a
+  Sonnet coder. `issue-batch` (*Which coder*) has the test; in doubt, no label.
 - **Stage** (at most one): `planning` and `human`. Both mean **do not start**,
   absolutely, and they are the only thing that does: an issue carrying neither
   is startable the moment it exists, including one filed a minute ago.
@@ -158,11 +159,11 @@ them when briefing a subagent. Where a rule here is stated in one line and a
 skill has ten, the line is the rule and the skill is how to keep it; where they
 disagree, this file wins: fix the skill in the change that finds it.
 
-**Three agents are the roles those skills dispatch** — `coder`, `reviewer` and
-`merge-fixer` (`.claude/agents/`). Each holds its role's standing rules, so a
-brief carries only what one branch adds. `.claude/settings.json` wires the two
-hooks in `.claude/hooks/`: one formats the file an edit just touched, the other
-readies a cloud container.
+**The agents those skills dispatch are three roles** — `coder` (`coder-sonnet`
+on Sonnet), `reviewer` and `merge-fixer` (`.claude/agents/`). Each holds its
+role's standing rules, so a brief carries only what one branch adds.
+`.claude/settings.json` wires the two hooks in `.claude/hooks/`: one formats the
+file an edit just touched, the other readies a cloud container.
 
 ### Pull Requests
 
@@ -217,9 +218,8 @@ to ask for a review.
 
 ## Working agreement
 
-These govern how the agent operates in this repo. **Any of them can be
-overridden by the user in the current or a previous prompt** — an explicit
-instruction wins.
+These govern how the agent works here. **The user can override any of them, in
+the current or a previous prompt**: an explicit instruction wins.
 
 - **Committing and pushing are your call; merging is not.** Commit and push
   whenever you judge a meaningful part of the job done, with the gates for what
@@ -283,11 +283,9 @@ needs a running app, ask them to start it.
 
 - New work: `git pull` the latest default branch → create a named git worktree
   off it → push a remote branch of the same name. Prefix `feat/` or `fix/`.
-- Each worktree is DB-isolated: tests derive a per-worktree DB name so parallel
-  sessions never collide.
+- Each worktree is DB-isolated: tests name the DB per worktree, so none collide.
 - Name each session after what it's doing.
-- Cloud sessions are welcome — they keep worktrees off the local disk — but not
-  required.
+- Cloud sessions, welcome but not required, keep worktrees off the local disk.
 
 ## Upgrade paths (intentionally deferred in the skeleton)
 
