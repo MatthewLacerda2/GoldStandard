@@ -3,6 +3,10 @@
 // takes as "both", which it leaves to a person, and what it checks before it
 // takes one. merge-driver.test.ts drives it through git end to end.
 
+// `refusal` loads the TypeScript compiler on its first call, so the driver
+// pays for it only when a registry conflicts. Loaded here, with the file, that
+// load counts against no test's timer, whichever test calls `refusal` first.
+import "typescript";
 import { describe, expect, it } from "vitest";
 import { refusal, resolveInsertions } from "./merge-append";
 
