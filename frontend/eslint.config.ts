@@ -32,9 +32,10 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
-  // Every file ESLint lints: a directive comment that silences or reconfigures
-  // a rule says why, after ` -- `, as every other exception in the repository
-  // does (`eslint-disable-next-line <rule> -- <why>`). `eslint-enable` only
+  // Every file ESLint lints: a directive comment (`eslint-disable*`,
+  // `/* eslint <rule>: off */`, `/* global */`...) says why, after ` -- `, as
+  // every other exception in the repository does
+  // (`eslint-disable-next-line <rule> -- <why>`). `eslint-enable` only
   // restores rules, so it has nothing to explain.
   {
     plugins: { "@eslint-community/eslint-comments": eslintComments },

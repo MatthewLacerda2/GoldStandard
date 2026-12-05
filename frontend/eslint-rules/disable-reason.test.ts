@@ -1,7 +1,7 @@
 // @vitest-environment node
-// A directive comment that silences or reconfigures a rule says why, after
-// ` -- `. The rule is the community plugin's `require-description`, so this
-// holds the wiring rather than the rule: it lints text through the real
+// An ESLint directive comment, `eslint-enable` aside, says why, after ` -- `.
+// The rule is the community plugin's `require-description`, so this holds the
+// wiring rather than the rule: it lints text through the real
 // `eslint.config.ts`, as each kind of file the config covers.
 import { join } from "node:path";
 import { ESLint } from "eslint";
@@ -23,7 +23,12 @@ async function flagged(code: string, path: string): Promise<number[]> {
 }
 
 // Tracked files, so the type-aware parser finds each in a TypeScript project.
-const PATHS = ["src/main.tsx", "scripts/check-contract.ts", "eslint.config.ts"];
+const PATHS = [
+  "src/main.tsx",
+  "scripts/check-contract.ts",
+  "eslint-rules/index.ts",
+  "eslint.config.ts",
+];
 
 // The first lint of each project builds its TypeScript program, which takes
 // longer than a test's default timeout.
@@ -43,6 +48,7 @@ describe.each(PATHS)("a directive comment in %s", (path) => {
       "a rule turned off by inline config",
       "/* eslint local/no-marker-comment: off */\nexport const x = 1;",
     ],
+    ["a global declared", "/* global appVersion */\nexport const x = 1;"],
   ])("fails without a reason: %s", async (_, code) => {
     expect(await flagged(code, path)).toEqual([1]);
   });

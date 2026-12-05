@@ -64,11 +64,11 @@ are the exception.
 ## Excusing a line (an ESLint error too)
 
 A line excused from an ESLint rule names the rule and says why, after `--`:
-`// eslint-disable-next-line <rule> -- <why>`. Every directive comment that
-silences or reconfigures a rule needs the reason, the file-wide
-`/* eslint-disable */` and `/* eslint <rule>: off -- <why> */` included
+`// eslint-disable-next-line <rule> -- <why>`. Every ESLint directive comment
+except `eslint-enable` needs the reason: the file-wide `/* eslint-disable */`,
+`/* eslint <rule>: off -- <why> */` and `/* global <name> -- <why> */` too
 (`@eslint-community/eslint-comments/require-description`, its wiring held by
-`eslint-rules/disable-reason.test.ts`); `eslint-enable` only restores rules
+`eslint-rules/disable-reason.test.ts`). `eslint-enable` only restores rules
 and needs none. The generated `src/routeTree.gen.ts` keeps its bare disable:
 ESLint ignores the file.
 
