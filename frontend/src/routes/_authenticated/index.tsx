@@ -76,6 +76,8 @@ function ItemsPage() {
             <TableRow>
               <TableHead>{t("items.columns.name")}</TableHead>
               <TableHead>{t("items.columns.description")}</TableHead>
+              <TableHead>{t("items.columns.created")}</TableHead>
+              <TableHead>{t("items.columns.updated")}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -84,11 +86,17 @@ function ItemsPage() {
                 <TableRow key={item.id}>
                   <TableCell>{item.name}</TableCell>
                   <TableCell>{item.description}</TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {t("items.timestamp", { date: new Date(item.created_at) })}
+                  </TableCell>
+                  <TableCell className="text-muted-foreground">
+                    {t("items.timestamp", { date: new Date(item.updated_at) })}
+                  </TableCell>
                 </TableRow>
               ))
             ) : (
               <TableRow>
-                <TableCell colSpan={2} className="text-muted-foreground">
+                <TableCell colSpan={4} className="text-muted-foreground">
                   {t("items.empty")}
                 </TableCell>
               </TableRow>

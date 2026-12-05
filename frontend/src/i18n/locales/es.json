@@ -15,8 +15,11 @@
     "empty": "Aún no hay artículos.",
     "columns": {
       "name": "Nombre",
-      "description": "Descripción"
+      "description": "Descripción",
+      "created": "Creado",
+      "updated": "Modificado"
     },
+    "timestamp": "{{date, datetime(dateStyle: medium; timeStyle: short)}}",
     "form": {
       "namePlaceholder": "Nombre del artículo",
       "descriptionPlaceholder": "Descripción",
