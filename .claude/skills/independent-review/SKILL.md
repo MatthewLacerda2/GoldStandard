@@ -55,19 +55,15 @@ already merged (*Catching up on a merged PR*, below).
 
 ## Dispatch
 
-- **A fresh agent**: the `Agent` tool with `subagent_type: "general-purpose"`.
-  **Never `"fork"`** — a fork inherits the coder's whole context, and with it the
-  bias this skill exists to avoid. No `isolation: "worktree"`: it edits
-  nothing.
+- **The `reviewer` agent**: the `Agent` tool with `subagent_type: "reviewer"`
+  (`.claude/agents/reviewer.md`). **Never `"fork"`** — a fork inherits the
+  coder's whole context, and with it the bias this skill exists to avoid. Its
+  definition holds what every review shares, so the prompt does not repeat it:
+  it has no tool that edits or writes a file, it works in a detached worktree
+  of its own, it probes in the scratchpad, and it writes nothing to GitHub. It
+  still has a shell, so the last two are its instructions, not a lock.
 - **Its description names the PR** (`Independent review of PR #<n>`), so
   `make claude-usage` can tie the review's tokens to it.
-- **Read-only.** It may read the PR, the repository and the issue, and run
-  read-only commands (`gh pr view`, `gh pr diff`, `gh issue view`, `git show`).
-  It makes no edits, commits, pushes, PR comments or issue comments, and probes
-  in a throwaway clone under the scratchpad that it deletes afterwards. The
-  `code-review` skill fetches the PR into a local `pr<n>` branch of whatever
-  checkout it runs in; the reviewer deletes that ref before it finishes, so the
-  shared checkout gains nothing.
 - **The prompt carries only what an outsider would get:** the PR number, the
   issue it closes, the steering for the PR's nature, and the template below.
   **Not** a summary of the change, the coder's rationale, what was already
@@ -89,16 +85,10 @@ meant to deliver. <Or: "It closes no issue; its description says what it is
 for.">
 
 Run the `code-review` skill on the PR at `high`, without `--comment` and
-without `--fix`. You are read-only: no edits, commits, pushes, PR comments or
-issue comments. You may run read-only commands.
+without `--fix`.
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
 whole>.
-
-Answer with one entry per finding — file:line, the defect in one sentence, a
-concrete failure scenario (inputs or state → wrong result or crash), and
-whether it must be fixed before merge. Verify each one against the code before
-reporting it. An empty list is a valid answer.
 ```
 
 ### Steering, by trigger

@@ -156,6 +156,12 @@ and a skill has ten, the line is the rule and the skill is how to keep it; where
 they disagree, this file wins and the skill is wrong — fix it in the change that
 finds it.
 
+**Three agents are the roles those skills dispatch** — `coder`, `reviewer` and
+`merge-fixer` (`.claude/agents/`). Each holds its role's standing rules, so a
+brief carries only what one branch adds. `.claude/settings.json` wires the two
+hooks in `.claude/hooks/`: one formats the file an edit just touched, the other
+readies a cloud container.
+
 ### Pull Requests
 
 A PR need not address an issue; when it closes one, its description says

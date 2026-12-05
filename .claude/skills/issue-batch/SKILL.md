@@ -14,7 +14,8 @@ the work.
 - **At most five agents write code at once**, cloud and local together. More
   buy conflicts and rebases, and the queue drains them no faster.
 - `independent-review` reviewers do not count, and neither do agents that only
-  read and think — research, review, planning: no worktree, no limit.
+  read and think (research, review, planning): they write no branch, so there
+  is no limit.
 - A coder answering its review's findings is writing code, and counts. Review
   rounds stack on top of new work, so start the next coder only once the
   answering ones are back under the five.
@@ -183,7 +184,8 @@ batch changes:
 - **The batch's session reviews and labels; the queue merges; the coder does
   neither.** The session dispatches `independent-review` when a trigger hits,
   sends the findings back to the coder to answer, and labels the pull request
-  `queue` once it is ready. A hand-back goes to the coder that wrote the branch.
+  `queue` once it is ready. A hand-back goes to the coder that wrote the
+  branch, or to the `merge-fixer` when it is mechanical (*Briefing a subagent*).
 
 ## Re-read the board after every merge
 
@@ -202,30 +204,30 @@ startable the moment it exists, including an issue filed a minute ago.
 
 ## Briefing a subagent
 
-Point it at the root `CLAUDE.md`, then the layer contract it will live in —
-`backend/CLAUDE.md` or `frontend/CLAUDE.md` — then the issue, which is written
-to be read cold (`CLAUDE.md`, *Issues*). Beyond that:
+A branch's coder is the `coder` agent (`subagent_type: "coder"`,
+`.claude/agents/coder.md`). Its definition holds what every coder is told: what
+to read first, its worktree, the draft and when it goes ready, never merging,
+labelling or reviewing its own pull request, nothing long-running, the issue
+number in scratch filenames. The brief carries only what this branch adds:
 
-- Name the **base commit** and what has landed recently that it must respect,
-  and have it `git fetch origin` right before it reports that `origin/main` has
-  not moved: in a busy batch, it has.
-- Name the **siblings** and which files they are touching.
-- Start it with a **description that names its issue** (`#<n> <what it does>`):
+- **The issue**, and the branch's name.
+- The **base commit**, and what has landed recently that it must respect.
+- The **siblings**, and which files they are touching.
+- A **shape you already decided**, when the issue leaves one open and another
+  branch or session depends on it.
+- A **description that names its issue** (`#<n> <what it does>`):
   `make claude-usage` ties an agent's tokens to a pull request by that number.
-- Tell it which gate to run — the layer target while working, `make check` before
-  the pull request goes ready — and point it at `ci-merge` for the rest. When a
-  review trigger hits, ready waits for the review to be answered (`ci-merge`,
-  *The merge, one branch at a time*): say so, or the coder readies it first.
-- Tell it **not** to merge or label `queue` — merging belongs to the queue the
-  batch's session feeds.
-- Tell it **not** to review its own pull request. When a trigger hits, the
-  batch's session runs `independent-review` and sends the findings back to the
-  coder (`SendMessage` resumes it with its context) to answer.
-- Tell it **not** to start `docker compose`, a dev server, or anything
-  long-running. The stack is a singleton and the gates are the verification.
-- **Scratch filenames must carry the issue number.** The scratchpad is shared
-  between sibling agents, and a collision swaps one pull request's description for
-  another's.
+
+A review's findings go back to the same coder (`SendMessage` resumes it with
+its context). A hand-back the queue gives for a mechanical reason, a conflict
+where both sides are kept or a one-line red, goes to the `merge-fixer` agent
+instead (`.claude/agents/merge-fixer.md`): it runs on a cheaper model and stops
+when the fix is not mechanical. **Take `queue` off first**
+(`gh api -X DELETE repos/{owner}/{repo}/issues/N/labels/queue`): a hand-back is
+not a removal, and the queue would merge the fixer's push the moment CI is
+green. After it pushes, read what it resolved, then put the label back: a
+resolution that did more than keep both sides owes the review a look first
+(`independent-review`, *Answering the findings*).
 
 ## When to hand back to the user
 

@@ -159,7 +159,9 @@ answer turns into a pass (a push, an edited description, a review record)
 merges on its own.
 
 - **A red `CI ok`, or a conflict its rebase stopped on** (the paths are named):
-  back to the coder. The fix is a push; the queue takes the new head.
+  back to the coder, or to the `merge-fixer` agent when the fix is mechanical
+  (*Rebasing*; `issue-batch`, *Briefing a subagent*, takes the label off
+  first). The fix is a push; the queue takes the new head.
 - **No `CI ok` on the head**, or a skipped one: absent is not green. Mark it
   draft and ready again, or push, to get a run.
 - **The review lane**: no `Independent review` record, or one naming another
@@ -198,7 +200,9 @@ common case, and the resolution is usually to keep both sides, ordered
 deliberately rather than by merge accident.
 
 - **Mechanical resolutions** — an import list, a locale key, a
-  `requirements.txt` line — are fine to do directly.
+  `requirements.txt` line — are fine to do directly. In a batch they are the
+  `merge-fixer` agent's (`.claude/agents/merge-fixer.md`), so the branch's
+  coder is not resumed for them.
 - **Hand one back** when resolving it needs to know *why* the code is shaped as
   it is: a router whose auth dependency matters, two prose paragraphs that need
   ordering, a token whose name is a decision.

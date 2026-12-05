@@ -193,8 +193,8 @@ gh api repos/{owner}/{repo}/rulesets --method POST --input .github/rulesets/main
 ```
 
 Or by hand: *Settings → Rules → Rulesets → New branch ruleset*, target the
-default branch, add *Require status checks to pass* with `CI ok` from GitHub
-Actions.
+default branch, add *Restrict deletions*, *Block force pushes*, and *Require
+status checks to pass* with `CI ok` from GitHub Actions.
 
 A workflow that cannot sit under `CI ok`'s `needs:` (one triggered by
 `pull_request_target`, say, which runs from the base branch for access a pull
