@@ -73,8 +73,8 @@ class WhatAChangeRuns(unittest.TestCase):
             {"backend": False, "frontend": True, "code": True},
         )
 
-    def test_the_makefile_and_the_workflow_run_both_layers(self) -> None:
-        for path in ("Makefile", ".github/workflows/ci.yml"):
+    def test_the_makefiles_and_the_workflow_run_both_layers(self) -> None:
+        for path in ("Makefile", "make/frontend.mk", ".github/workflows/ci.yml"):
             answer = runs(path)
             self.assertTrue(answer["backend"] and answer["frontend"], path)
 

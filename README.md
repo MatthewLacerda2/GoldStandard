@@ -14,10 +14,10 @@ practices — not the line-by-line implementation.
 ## What this template stands for
 
 The point of the template is not any single rule. It is that **structure is
-enforced, not suggested.** One `Makefile` defines every quality gate, and CI
-runs those exact targets, so local and CI can never drift. Conventions live in
-linters and config — expressed and checked — rather than in prose that nobody
-reads. Establish the foundation first; build features on top of it second.
+enforced, not suggested.** One `Makefile`, with the `make/` files it
+includes, defines every quality gate, and CI runs those exact targets, so local
+and CI can never drift. Conventions live in linters and config — expressed and
+checked — rather than in prose that nobody reads. Establish the foundation first; build features on top of it second.
 
 ## The architecture
 
@@ -76,8 +76,9 @@ routes/pages  →  lib/api/<domain>.ts  →  lib/api/client.ts (the one place au
   or a `` `make <target>` `` must exist where it is named: in the Markdown of
   the `docs` and `.claude` folders, in every `CLAUDE.md` and `README.md`, and
   in the comments (never the strings) of `.py`, `.ts`/`.tsx`, `.sh`, the
-  `.yml` under `.github/`, the git hooks and the `Makefile`. A move that leaves
-  a pointer behind fails the gate instead of misleading the next reader.
+  `.yml` under `.github/`, the git hooks, the `Makefile` and `make/`. A move
+  that leaves a pointer behind fails the gate instead of misleading the next
+  reader.
 - **A docs lint exception is inline, with its reason:**
   `<!-- lint: allow(<rule>) <why> -->` in Markdown, and
   `# lint: allow(<rule>) <why>` or `// lint: allow(<rule>) <why>` in a code
@@ -100,11 +101,11 @@ routes/pages  →  lib/api/<domain>.ts  →  lib/api/client.ts (the one place au
   passes the bar, `CLAUDE.md`, *Issues*).
   `house_lint.py` reads the backend's Python, `local/no-marker-comment` the
   frontend's TypeScript, and `tools/markers.py` every other tracked file that
-  takes comments (scripts, hooks, workflows, the `Makefile`, Dockerfiles,
-  config files, CSS `/* */` and HTML `<!-- -->` comments, the root tools'
-  Python). Only Markdown, JSON and generated files go unread, and a test fails
-  on a file kind none of them names. The rare comment that must carry the word
-  says why: `lint: allow(marker) <why>`.
+  takes comments (scripts, hooks, workflows, the `Makefile` and `make/`,
+  Dockerfiles, config files, CSS `/* */` and HTML `<!-- -->` comments, the
+  root tools' Python). Only Markdown, JSON and generated files go unread, and a
+  test fails on a file kind none of them names. The rare comment that must
+  carry the word says why: `lint: allow(marker) <why>`.
 - **Code nothing calls fails:** `back-deadcode` (vulture) and `front-deadcode`
   (knip for files, exports and dependencies, plus every locale key read
   somewhere, and every key the code asks for present in every locale), each
@@ -128,6 +129,7 @@ frontend/   React 19 · Vite · TanStack Router/Query · Tailwind v4 · ShadCN �
 docker/     postgres (pgvector/pgvector:pg16)
 tools/      repository tooling: stdlib-only Python, linted and tested by `make tools`
 Makefile    the single task runner; CI invokes these targets
+make/       the Makefile's targets, one file per area, included by it (`tools/makefiles.py`)
 .githooks/  the pre-commit hook (`make pre-commit`), installed by `make setup`
 .gitattributes  the merge drivers `make setup` registers (`frontend/scripts/merge-driver.sh`)
 CLAUDE.md   the operating contract

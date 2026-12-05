@@ -58,7 +58,7 @@ class Tree:
 
     # Every file git tracks or would track (untracked, not ignored), on disk.
     files: frozenset[str] = frozenset()
-    # The root `Makefile`'s targets.
+    # The targets of the root `Makefile` and the `make/*.mk` it includes.
     targets: frozenset[str] = frozenset()
     # Whether git ignores a path (`.env`, `backend/.venv/`): made on a machine
     # and never committed, so it is named on purpose.

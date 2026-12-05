@@ -64,7 +64,7 @@ class Scratch(unittest.TestCase):
             ("core.hooksPath", ".githooks"),
         ]:
             self.git("config", key, value)
-        for name in ("Makefile", ".gitignore", ".githooks"):
+        for name in ("Makefile", "make", ".gitignore", ".githooks"):
             copy = shutil.copytree if (ROOT / name).is_dir() else shutil.copy
             copy(ROOT / name, self.repo / name)
         # The docs lint, which the hook runs, is a stub: it has its own tests,

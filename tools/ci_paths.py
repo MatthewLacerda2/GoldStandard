@@ -37,9 +37,10 @@ from __future__ import annotations
 import sys
 from pathlib import PurePosixPath
 
-# A change to the task runner or to the workflow itself can break either
-# layer's gates, and only running them shows it.
-_SHARED = ("Makefile", ".github/workflows/ci.yml")
+# A change to the task runner (the Makefile and the make/ files it includes)
+# or to the workflow itself can break either layer's gates, and only running
+# them shows it.
+_SHARED = ("Makefile", "make/**", ".github/workflows/ci.yml")
 
 LAYERS: dict[str, tuple[str, ...]] = {
     # docker/, docker-compose.yml and .env.example define the Postgres the

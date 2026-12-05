@@ -23,6 +23,12 @@ REQUIREMENTS = "backend/requirements-dev.txt"
 CONFIG = "backend/pyproject.toml"
 
 
+def makefiles() -> str:
+    """The root Makefile and the make/ files it includes, as one text."""
+    paths = [ROOT / "Makefile", *sorted((ROOT / "make").glob("*.mk"))]
+    return "\n".join(path.read_text(encoding="utf-8") for path in paths)
+
+
 def target(makefile: str, name: str) -> str:
     """The recipe of Makefile target `name`."""
     match = re.search(rf"^{name}:.*\n((?:\t.*\n)+)", makefile, flags=re.MULTILINE)
@@ -42,20 +48,20 @@ class OneRuff(unittest.TestCase):
         self.assertIn("RUFF=ruff", tools)
 
     def test_both_ruff_runs_read_the_backends_config(self) -> None:
-        recipe = target((ROOT / "Makefile").read_text(encoding="utf-8"), "tools-lint")
+        recipe = target(makefiles(), "tools-lint")
         runs = [line for line in recipe.splitlines() if line.startswith("\t$(RUFF) ")]
         self.assertEqual(len(runs), 2, "tools-lint runs `ruff check` and `ruff format`")
         for line in runs:
             self.assertIn(f"--config {CONFIG} tools", line)
 
     def test_a_local_ruff_off_the_pin_fails(self) -> None:
-        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        makefile = makefiles()
         self.assertRegex(makefile, rf"(?m)^RUFF_PIN := .*{re.escape(REQUIREMENTS)}")
         self.assertRegex(makefile, r"(?m)^tools-lint: tools-ruff$")
         self.assertIn('"ruff $(RUFF_PIN)"', target(makefile, "tools-ruff"))
 
     def test_the_backends_length_limits_reach_tools(self) -> None:
-        recipe = target((ROOT / "Makefile").read_text(encoding="utf-8"), "tools-lint")
+        recipe = target(makefiles(), "tools-lint")
         self.assertIn("\t$(TOOLS_PYTHON) backend/tools/house_lint.py --lengths tools\n", recipe)
 
 

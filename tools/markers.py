@@ -50,6 +50,7 @@ FILES = {
     "python": ("**/*.py",),
     "hash": (
         "Makefile",
+        "make/*.mk",
         "**/*.sh",
         ".githooks/*",
         "**/.husky/*",
