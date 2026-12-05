@@ -64,6 +64,15 @@ class DefaultInterpreter(unittest.TestCase):
                 self.assertIn(f" {python} -m ", self.commands(goal))
         self.assertIn(f"--python {python} ", self.commands("regression", "BASE=x"))
 
+    def test_back_install_never_builds_the_venv_with_itself(self) -> None:
+        # A venv whose interpreter is gone (a dangling link) is rebuilt, not reused.
+        venv = self.root / "backend/.venv/bin/python"
+        venv.parent.mkdir(parents=True)
+        venv.symlink_to(self.root / "gone")
+        self.assertIn(
+            "cd backend && python3.14 -m venv --clear .venv", self.commands("back-install")
+        )
+
     def test_python3_14_without_a_venv_and_the_venv_once_there_is_one(self) -> None:
         self.assert_run_with("python3.14")
         venv = self.root / "backend/.venv/bin/python"

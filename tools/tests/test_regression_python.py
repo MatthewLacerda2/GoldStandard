@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
@@ -49,21 +49,11 @@ class Interpreter(unittest.TestCase):
             self.assertEqual(regression.interpreter(self.head, python), python)
         self.assertEqual(regression.interpreter(self.head, "~/py"), str(Path.home() / "py"))
 
-    def test_run_and_check_refuse_without_one(self) -> None:
-        for argv in (
-            ["run", "--base", "x"],
-            ["check", "--base", "x"],
-            ["run", "--base", "x", "--python", ""],
-        ):
-            with self.subTest(argv), redirect_stderr(io.StringIO()) as err:
-                with self.assertRaises(SystemExit):
-                    regression.main(argv)
-                self.assertIn("need --python", err.getvalue())
-
 
 class Makefile(unittest.TestCase):
     def test_the_makefiles_python_is_passed(self) -> None:
         self.assertIn("--python ", dry_run())
+        self.assertNotIn("--python", dry_run("PYTHON="))  # the tool's refusal, not argparse's
         self.assertIn("--python .venv/bin/python ", dry_run("PYTHON=.venv/bin/python"))
         self.assertIn("--python python ", dry_run(PYTHON="python"))
 
@@ -127,6 +117,12 @@ class Unready(ScratchRepository):
         code, out = self.run_with(str(plain))
         self.assert_refused_up_front(code)
         self.assertIn(f"{plain} is not executable", out)
+
+    def test_no_interpreter_refuses_once_a_backend_test_is_owed(self) -> None:
+        self.pin("1.0")
+        code, out = self.run_with("")
+        self.assert_refused_up_front(code)
+        self.assertIn("Pass --python, as the Makefile does", out)
 
     def test_no_requirement_file_refuses(self) -> None:
         self.pin("1.0")

@@ -40,11 +40,12 @@ ends, however it ends.
 `REV` is the base: in CI the merge commit's first parent, `HEAD^1`. `check`
 without one takes where the branch left the pull request's base branch.
 
-Backend tests run with `--python`, which `run` and `check` need: the
-Makefile passes its `PYTHON`, a path relative to backend/ as the backend gates
-take it (backend/'s venv once there is one). Before any runs, `run` checks that interpreter against the head commit's pins, as
-`make back-pins` does on the files the Makefile passes (`--requirement`), and
-refuses the whole run, naming the interpreter, when it fails.
+Backend tests run with `--python`: the Makefile passes its `PYTHON`, a path
+relative to backend/ as the backend gates take it (backend/'s venv once there
+is one). Before any runs, `run` checks that interpreter against the head
+commit's pins, as `make back-pins` does on the files the Makefile passes
+(`--requirement`), and refuses the whole run, naming the interpreter, when it
+fails or when backend tests are owed and no `--python` was given.
 
 `tools/regression_github.py` has how GitHub is asked, and how a failed call
 is told apart: a number GitHub does not have, or no answer at all.
@@ -389,6 +390,11 @@ def backend_ready(head: Path, python: str, requirements: list[str]) -> list[str]
     files `make back-pins` checks, which the Makefile passes). Each backend
     test would otherwise "not import" on the base, which blames the test for
     the interpreter."""
+    if not python:
+        return [
+            "the backend's tests need an interpreter, so none was run on the base.",
+            "Pass --python, as the Makefile does with its PYTHON.",
+        ]
     why = (
         pins_problem(head, python, requirements)
         if requirements
@@ -448,8 +454,6 @@ def main(argv: list[str]) -> int:
         parser.error("plan needs --pr and --base, run needs --base")
     if args.step == "check" and not (args.pr or args.base):
         parser.error("check needs --pr, --base, or both")
-    if args.step != "plan" and not args.python:
-        parser.error("run and check need --python: the Makefile passes its PYTHON")
     head = Path(git("rev-parse", "--show-toplevel", cwd=Path.cwd()).strip())
     python = interpreter(head, args.python or "")
     if git("status", "--porcelain", "--untracked-files=no", cwd=head).strip():
