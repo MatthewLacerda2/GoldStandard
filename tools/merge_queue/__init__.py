@@ -16,9 +16,11 @@ What it guarantees, and where each guarantee lives:
   job feeds) concluded `success` on the head (`checks.py`). A skipped check is
   not a run (a draft skips it); no run is not green.
 - **A fix's regression verdict answers for what the merge closes now**: what a
-  pull request closes can change with no push and no CI run, so the
-  `regression` job's record of what it judged is compared with the reading at
-  merge time, and the job is re-run and waited on when they differ (`owed.py`).
+  pull request closes can change with no push, and `regression-rejudge.yml`
+  re-runs the `regression` job then (`tools/regression_rejudge.py`). The queue
+  waits while a job started after `CI ok` is going on the head, a failed one
+  is red (`checks.py`), and `fix` put on an issue after the job last ran waits
+  for a newer run (`judge.py`).
 - **The review lane is enforced, not replaced**: a pull request that hits an
   `independent-review` trigger (`tools/review_triggers.py`) merges only with an
   `Independent review` comment naming its head, or a head it is exactly a

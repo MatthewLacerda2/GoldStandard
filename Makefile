@@ -275,6 +275,14 @@ regression-plan:
 regression-run:
 	$(REGRESSION) run --base $(BASE) $(REGRESSION_TOOLS)
 
+# Re-run a pull request's `regression` job (and `CI ok`) once its CI run has
+# finished, with your `gh` login: what `regression-rejudge.yml` does when a
+# description or title is edited (PR=N) or `fix` is put on an issue (ISSUE=N:
+# every open pull request that closes it).
+.PHONY: regression-rejudge
+regression-rejudge:
+	$(TOOLS_PYTHON) -m tools.regression_rejudge $(if $(PR),--pr $(PR)) $(if $(ISSUE),--issue $(ISSUE))
+
 # ---------------------------------------------------------------------------
 # Merge queue  (tools/merge_queue/: its __init__.py docstring is the design)
 # ---------------------------------------------------------------------------

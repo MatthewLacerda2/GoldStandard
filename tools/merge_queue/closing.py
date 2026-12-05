@@ -26,11 +26,10 @@ with a merge commit, which keeps them, and a `fixes #N` in any of them closes
 no other way to ask, so an issue linked only in the sidebar is not seen.
 [`closed`] is that reading. What a fix owes a regression test for is
 [`owing`]: the same reading with the title always counted, which CI's
-`regression` job (`tools/regression.py`) and the queue (`owed.py`) both take,
+`regression` job (`tools/regression.py`) and the queue (`judge.py`) both take,
 since the job's read-only token is not shown the merge settings. A description
-is an edit away from passing (no push; the queue re-runs the `regression` job
-when the edit changes what is owed); a commit message needs the branch
-rewritten.
+is an edit away from passing (no push: the edit re-runs the `regression` job,
+`regression-rejudge.yml`); a commit message needs the branch rewritten.
 """
 
 from __future__ import annotations
@@ -197,6 +196,6 @@ def unnamed(branch: str, body: str, repo: str) -> list[str]:
     return [
         f"the branch is `{branch}`, but the description neither closes nor refers to #{issue}.",
         f"Write `Closes #{issue}` (or `refs #{issue}` if the issue is deliberately left"
-        " open). Editing the description needs no push: if the edit makes a regression"
-        " test owed, the queue re-runs the `regression` job and waits for it.",
+        " open). Editing the description needs no push: the edit re-runs the"
+        " `regression` job, which judges whether it now owes a regression test.",
     ]

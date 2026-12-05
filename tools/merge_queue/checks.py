@@ -18,6 +18,12 @@ name and stand in for it.
 - **A skipped run is not a run.** A draft skips every job, `CI ok` included;
   a ready pull request whose newest `CI ok` is skipped was never checked.
 - **Red is an answer at once**, even while another context is still running.
+- **Green is an answer once nothing of its app is still going on the head**
+  ([`after_green`]). A job re-run after `CI ok` passed (by hand, or the
+  `regression` job by `regression-rejudge.yml` when what the pull request
+  closes changed) may change its verdict, and `CI ok` reports again only once
+  that job has finished: until then it is pending, and a job whose newest run
+  since then failed is red.
 
 **On `main`** the verdict is **per job**, not per required context: a push
 run skips the jobs whose layer the push did not touch, so after a merge that
@@ -52,6 +58,9 @@ SETTLING_SECONDS = 60
 RUN_APPEARS_SECONDS = 300
 # Conclusions that judged nothing: the commit before decides.
 UNJUDGED = frozenset({"skipped", "cancelled", "stale"})
+# What a job that started after a green required check may conclude without
+# turning it red.
+SETTLED_WELL = frozenset({"success", "skipped", "neutral"})
 
 NO_RUN_HELP = (
     "Absent checks are not green. Mark the pull request draft and ready again,"
@@ -147,22 +156,38 @@ def one(
     if run.get("status") != "completed":
         return PENDING, f"{name} is {run.get('status') or 'queued'}."
     conclusion = run.get("conclusion")
-    if conclusion == "success":
-        return GREEN, f"{name} passed."
     if conclusion == "skipped":
         return NO_RUN, f"{name} was skipped on this commit (a draft's run): it checked nothing."
-    later = [
+    kin = [
         r
         for r in runs
-        if (r.get("id") or 0) > (run.get("id") or 0)
-        and same_app(required, r)
-        and r.get("name") not in others
+        if same_app(required, r) and r.get("name") not in {*others, required.context}
     ]
+    later = [r for r in kin if (r.get("id") or 0) > (run.get("id") or 0)]
+    if conclusion == "success":
+        return after_green(name, kin, later)
     if any(stirring(r, now) for r in later):
         # A re-run of the failed jobs, or a reopened pull request's new run, is
         # going (or just finished); `CI ok` reports again once its jobs finish.
         return PENDING, f"{name} failed, and a newer run is going: waiting for it."
     return RED, f"{name} concluded {conclusion}: {run.get('html_url') or 'the run'}"
+
+
+def after_green(name: str, kin: list[dict], later: list[dict]) -> tuple[str, str]:
+    """A green run's state, given the other jobs of its app on the head (`kin`)
+    and those that started after it (`later`): red when the newest run of a
+    job that started after it failed (red is an answer at once), pending
+    while any of them is still going."""
+    newest = {r.get("name") or "?": r for r in sorted(later, key=lambda r: r.get("id") or 0)}
+    for job, run in sorted(newest.items()):
+        if run.get("status") == "completed" and run.get("conclusion") not in SETTLED_WELL:
+            url = run.get("html_url") or "the run"
+            return RED, f"`{job}` concluded {run.get('conclusion')} after {name} passed: {url}"
+    going = sorted({r.get("name") or "?" for r in kin if r.get("status") != "completed"})
+    if going:
+        jobs = ", ".join(f"`{job}`" for job in going)
+        return PENDING, f"{name} passed, but {jobs} is still going on this commit: waiting for it."
+    return GREEN, f"{name} passed."
 
 
 def head(

@@ -11,7 +11,7 @@ from unittest import mock
 
 from tools import regression_github
 from tools.regression import laid, owed, target, targets, verdict
-from tools.regression_owed import excused, fixes, reading
+from tools.regression_owed import excused, fixes
 from tools.regression_runners import (
     BROKEN,
     FAILED,
@@ -39,13 +39,6 @@ def vitest(*messages: str) -> str:
 
 
 class WhatIsOwed(unittest.TestCase):
-    def test_the_reading_names_the_fixes_and_whether_they_are_excused(self) -> None:
-        # The job records it and the queue compares it: any change in what is
-        # owed must change the text.
-        self.assertEqual(reading([], REASON), "it closes no `fix` issue")
-        self.assertEqual(reading([3, 12], "Closes #3"), "it closes #3, #12, labelled `fix`")
-        self.assertEqual(reading([3], REASON), "it closes #3, labelled `fix`; excused")
-
     def test_only_an_issue_labelled_fix_owes_a_test(self) -> None:
         issues = {1: FIX, 2: FEAT, 3: {**FIX, "pull_request": {}}}
         self.assertEqual(fixes(issues), [1])

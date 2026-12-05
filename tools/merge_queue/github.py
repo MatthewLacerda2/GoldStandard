@@ -143,9 +143,22 @@ class GitHub:
             return str(answer)
         return None
 
-    def annotations(self, check_run: int) -> list[dict]:
-        """A check run's annotations: what a job said with `::notice` and the like."""
-        return joined(talk.api(self.path(f"check-runs/{check_run}/annotations?per_page=100")))
+    def run_status(self, run: int) -> str:
+        """An Actions run's status: `completed` once every job of it finished."""
+        return single(talk.api(self.path(f"actions/runs/{run}"))).get("status") or ""
+
+    def labelled_at(self, number: int, label: str) -> str | None:
+        """When `label` was last put on issue `number`, or `None`."""
+        found = joined(talk.api(self.path(f"issues/{number}/events?per_page=100")))
+        return max(
+            (
+                event.get("created_at") or ""
+                for event in found
+                if event.get("event") == "labeled"
+                and (event.get("label") or {}).get("name") == label
+            ),
+            default=None,
+        )
 
     def rerun_job(self, job: int) -> str | None:
         """Re-run one Actions job, and the jobs that need it (`CI ok`), by its

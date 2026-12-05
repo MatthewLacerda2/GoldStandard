@@ -86,6 +86,35 @@ class OnAHead(unittest.TestCase):
         settled = {**backend, "completed_at": "2026-11-05T11:50:00Z"}
         self.assertEqual(checks.head([CI_OK], [settled], LATE, now).state, checks.NO_RUN)
 
+    def test_a_job_re_run_after_a_green_ci_ok_is_waited_for(self) -> None:
+        # An edit re-runs `regression` (`regression-rejudge.yml`), and `CI ok`
+        # reports again only once it finished: the old green must not merge.
+        green = check_run(run_id=5)
+        rerun = check_run(status="in_progress", name="regression", run_id=7)
+        self.assertEqual(self.state(green, rerun), checks.PENDING)
+        # So is the re-judging job itself, even one that started before `CI ok`.
+        waiting = check_run(status="in_progress", name="rejudge", run_id=4)
+        self.assertEqual(self.state(green, waiting), checks.PENDING)
+        self.assertEqual(self.state(green, check_run(name="regression", run_id=7)), checks.GREEN)
+
+    def test_a_job_that_failed_after_a_green_ci_ok_is_red(self) -> None:
+        # A re-judge refused (a fork's read-only token), or a re-run that failed.
+        green = check_run(run_id=5)
+        for name in ("rejudge", "regression"):
+            failed = check_run("failure", name=name, run_id=7)
+            self.assertEqual(self.state(green, failed), checks.RED, name)
+        # Its newest run decides, and only what started after `CI ok` speaks.
+        again = check_run(name="rejudge", run_id=8)
+        self.assertEqual(
+            self.state(green, check_run("failure", name="rejudge", run_id=7), again), checks.GREEN
+        )
+        before = check_run("failure", name="rejudge", run_id=4)
+        self.assertEqual(self.state(green, before), checks.GREEN)
+        skipped = check_run("skipped", name="rejudge", run_id=7)  # a draft's edit
+        self.assertEqual(self.state(green, skipped), checks.GREEN)
+        other_app = check_run("failure", name="lint", run_id=7, app=1)
+        self.assertEqual(self.state(green, other_app), checks.GREEN)
+
     def test_red_is_an_answer_while_another_check_still_runs(self) -> None:
         both = (CI_OK, Required("gate"))
         # The gate's run is newer than the red `CI ok`, but it is another

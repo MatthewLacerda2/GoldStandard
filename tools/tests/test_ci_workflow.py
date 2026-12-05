@@ -16,11 +16,13 @@ import unittest
 from pathlib import Path
 
 from tools.ci_paths import LAYERS, decide
-from tools.merge_queue import owed
+from tools.merge_queue import judge
 from tools.regression import OUTPUTS
 
 GITHUB = Path(__file__).resolve().parents[2] / ".github"
 WORKFLOW = GITHUB / "workflows" / "ci.yml"
+REJUDGE = GITHUB / "workflows" / "regression-rejudge.yml"
+MAKEFILE = GITHUB.parent / "Makefile"
 RULESET = GITHUB / "rulesets" / "main.json"
 OK_JOB = "ok"
 
@@ -96,8 +98,8 @@ class CiOk(unittest.TestCase):
 
     def test_the_queue_finds_the_regression_job_by_its_name(self) -> None:
         # Its check run is named for the job: the queue reads its verdict by it.
-        self.assertIn(owed.JOB.context, self.jobs)
-        self.assertNotRegex(self.jobs[owed.JOB.context], r"(?m)^    name:")
+        self.assertIn(judge.REGRESSION.context, self.jobs)
+        self.assertNotRegex(self.jobs[judge.REGRESSION.context], r"(?m)^    name:")
         rules = json.loads(RULESET.read_text(encoding="utf-8"))["rules"]
         apps = {
             check.get("integration_id")
@@ -105,7 +107,7 @@ class CiOk(unittest.TestCase):
             if rule["type"] == "required_status_checks"
             for check in rule["parameters"]["required_status_checks"]
         }
-        self.assertEqual(apps, {owed.JOB.app})
+        self.assertEqual(apps, {judge.REGRESSION.app})
 
     def test_regression_runs_the_pull_requests_code_with_a_read_only_token(self) -> None:
         # `plan` runs the pull request's own Makefile and tools/regression.py
@@ -118,6 +120,38 @@ class CiOk(unittest.TestCase):
         token = re.compile(r"^\s+[\w-]+: .*\b(?:github\.token|secrets\.)", re.MULTILINE)
         tokened = [step.splitlines()[0] for step in steps if token.search(step)]
         self.assertEqual(tokened, ["name: Does this pull request owe a regression test?"])
+
+
+class WhatChangesWithNoPushIsJudgedAgain(unittest.TestCase):
+    """`regression-rejudge.yml` re-runs the `regression` job when what a pull
+    request closes changes with no push (`tools/regression_rejudge.py`)."""
+
+    def setUp(self) -> None:
+        self.text = REJUDGE.read_text(encoding="utf-8")
+        self.triggers, self.body = self.text.split("\njobs:\n", 1)
+
+    def test_an_edited_description_or_title_and_a_label_on_an_issue_start_it(self) -> None:
+        # GitHub's `edited`: "The title or body of a pull request was edited".
+        self.assertRegex(self.triggers, r"(?m)^  pull_request:\n    types: \[edited\]$")
+        self.assertRegex(self.triggers, r"(?m)^  issues:\n    types: \[labeled\]$")
+        self.assertNotRegex(self.triggers, r"(?m)^  pull_request_target:")
+        self.assertIn("github.event.label.name == 'fix'", self.body)
+        self.assertIn("!github.event.pull_request.draft", self.body)
+
+    def test_it_runs_the_make_target_from_mains_copy(self) -> None:
+        # Its token may re-run jobs, so the pull request's own code never runs with it.
+        self.assertIn("ref: ${{ github.event.repository.default_branch }}", self.body)
+        self.assertIn('run: make regression-rejudge PR="$PR" ISSUE="$ISSUE"', self.body)
+        self.assertRegex(MAKEFILE.read_text(encoding="utf-8"), r"(?m)^regression-rejudge:")
+
+    def test_its_token_may_re_run_jobs_and_write_nothing_else(self) -> None:
+        grants = re.search(r"\npermissions:\n((?:  .*\n)+)", self.triggers).group(1).split()
+        written = {
+            scope.rstrip(":")
+            for scope, level in zip(grants[::2], grants[1::2], strict=True)
+            if level != "read"
+        }
+        self.assertEqual(written, {"actions"})
 
 
 class EveryReadyPullRequestGetsARun(unittest.TestCase):

@@ -19,14 +19,11 @@ says why none can, on a line of its own, in a few words:
 An owed test needs a changed test file that names a target (`target`): none
 is a refusal.
 
-In CI it records what it judged on its check run, a notice titled
-`regression reading` (`tools/regression_owed.py`, which also has what an
-exception line is and which issues are fixes), and that it could not read
-what the pull request closes when it could not. What a pull request closes can change
-with no push (an edited description or title, `fix` put on an issue), and no
-CI run follows an edit, so the merge queue reads the notice back before it
-merges and re-runs this job when it no longer says what the merge would close
-(`tools/merge_queue/owed.py`).
+`tools/regression_owed.py` has what an exception line is and which issues
+are fixes. What a pull request closes can change with no push (an edited
+description or title, `fix` put on an issue), and no CI run follows an edit,
+so `.github/workflows/regression-rejudge.yml` re-runs this job on each
+(`tools/regression_rejudge.py`).
 
 `run` judges the change, whatever its description says. It makes a worktree of
 the base, lays every test file and fixture the change touched over it (as the
@@ -50,7 +47,7 @@ refuses the whole run, naming the interpreter, when it fails.
 `tools/regression_github.py` has how GitHub is asked, and how a failed call
 is told apart: a number GitHub does not have, or no answer at all.
 
-Pure but for `git`, `closed`, `record`, `narrowed`, `shown`, `lay_over`,
+Pure but for `git`, `closed`, `narrowed`, `shown`, `lay_over`,
 `base_worktree`, `backend_ready`, `on_base`, `plan`, `run` and `main`.
 """
 
@@ -72,7 +69,7 @@ if __package__:
     from tools.merge_queue import closing
     from tools.regression_github import NotThere, Unanswered, gh
     from tools.regression_names import changed_tests
-    from tools.regression_owed import FIX, READING, UNREAD, excused, fixes, reading
+    from tools.regression_owed import FIX, excused, fixes
     from tools.regression_runners import (
         BROKEN,
         FAILED,
@@ -86,7 +83,7 @@ else:  # run as a script: its own folder is on the path
     from merge_queue import closing
     from regression_github import NotThere, Unanswered, gh
     from regression_names import changed_tests
-    from regression_owed import FIX, READING, UNREAD, excused, fixes, reading
+    from regression_owed import FIX, excused, fixes
     from regression_runners import (
         BROKEN,
         FAILED,
@@ -120,9 +117,7 @@ HOW = (
     " base and passes with the fix; `make regression PR=<n>` runs this check"
     " locally. If no test can, say why on a line of its own in the description:"
     " `No regression test on base: <why, in a few words>`. Editing the"
-    " description or the title starts no CI run, but the merge queue re-runs"
-    " this job when what it closes has changed since it ran (`make mergeable`"
-    " says when it would); re-run it yourself to see the verdict sooner."
+    " description or the title re-runs this job (`regression-rejudge.yml`)."
 )
 JUDGED = (
     "cannot be judged on the base: it does not import or compile there, runs"
@@ -200,12 +195,6 @@ def closed(pull: dict, repo: str) -> list[int]:
         if len(found) < PAGE:
             break
     return closing.owing(flat, messages, repo)
-
-
-def record(said: str) -> None:
-    """In CI, leave `said` on the job's check run, where the queue reads it."""
-    if os.environ.get("GITHUB_ACTIONS"):
-        print(f"::notice title={READING}::{said}", flush=True)
 
 
 def changed(head: Path, base: str) -> list[str]:
@@ -296,14 +285,12 @@ def plan(head: Path, pull: dict, repo: str, base: str) -> tuple[int, list[Target
     except LookupError as unread:
         why = f"what it closes cannot be read ({unread}): check each closing keyword's number."
         print("\n".join(["Refused:", why, HOW]))
-        record(UNREAD)
         return 1, []
     except Unanswered as unread:
         print(f"Refused: what it closes cannot be read, so nothing is judged.\n{unread}")
-        record(UNREAD)
         return 1, []
-    said = reading(fixed, body)
-    record(said)
+    numbers = ", ".join(f"#{n}" for n in fixed)
+    said = f"it closes {numbers}, labelled `{FIX}`" if fixed else f"it closes no `{FIX}` issue"
     present = committed(head)
     found = targets(changed(head, base), present.__contains__)
     refused = owed(fixed, body, found)

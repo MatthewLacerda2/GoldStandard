@@ -1,0 +1,64 @@
+name: Regression re-judge
+
+# CI's `regression` job reads what a pull request closes when it runs, and that
+# can change with no push: an edited description or title (`edited`, which
+# also fires for a new base branch), or `fix` put on an issue it closes (an
+# `issues` event: a label on an issue reaches no pull request's workflow).
+# This re-runs that one job of the head's CI run once the run has finished,
+# and GitHub re-runs `CI ok` with it, since `CI ok` needs it
+# (`tools/regression_rejudge.py`; `make regression-rejudge` is its local twin).
+#
+# On an edit its job runs on the pull request's head, so the merge queue waits
+# for it as for any job started after `CI ok` (`tools/merge_queue/checks.py`),
+# and a failed one is red. A label goes on no head: the queue waits for a
+# `regression` run newer than it (`tools/merge_queue/judge.py`).
+#
+# It runs `main`'s copy of the tool, never the pull request's: its token may
+# re-run jobs. On a pull request from a fork GitHub makes the token read-only,
+# so the re-run is refused, this job fails, and a maintainer re-runs the
+# `regression` job by hand. It avoids `pull_request_target`, which a
+# repository's Actions policy may refuse to start.
+on:
+  pull_request:
+    types: [edited]
+  issues:
+    types: [labeled]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  issues: read
+  pull-requests: read
+
+# A second edit while the first is still waiting replaces it. Another label put
+# on the same issue gets a group of its own, so its skipped run cancels nothing.
+concurrency:
+  group: >-
+    ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number
+    || github.event.issue.number }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+jobs:
+  rejudge:
+    if: >-
+      ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft
+      || github.event_name == 'issues' && github.event.label.name == 'fix' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          persist-credentials: false
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      - name: Re-run the regression job
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: make regression-rejudge PR="$PR" ISSUE="$ISSUE" TOOLS_PYTHON=python

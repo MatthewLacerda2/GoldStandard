@@ -27,10 +27,9 @@ name: CI
 # get a run, and its skipped checks would read as passing. `edited` is left
 # out, since every title or body edit would re-run CI. The cost is that
 # retargeting a pull request's base brings no new run; push a commit, or close
-# and reopen it, to get one. An edit that changes what `regression` owes (a
-# description or title, `fix` put on an issue) brings none either: the job
-# records what it judged, and the merge queue re-runs it before a merge when
-# that is no longer what the pull request closes.
+# and reopen it, to get one. An edit that may change what `regression` owes (a
+# description or title, `fix` put on an issue) re-runs that one job, and
+# `CI ok` with it: `regression-rejudge.yml`.
 on:
   push:
     branches: [main]
@@ -175,12 +174,10 @@ jobs:
   # base (`HEAD^1`) and needs one to fail there (`tools/regression.py`;
   # `make regression PR=N` is its local twin). Only the layers whose tests it
   # runs are set up, and nothing when no test is owed. It is read over REST
-  # when the job runs, not from the event, and `plan` records what it read on
-  # the job's check run (a `regression reading` notice). An edit starts no run,
-  # so before it merges a pull request the queue (`tools/merge_queue/owed.py`)
-  # reads what it closes again and re-runs this job when the record no longer
-  # says that. Pushes to `main` skip it: the pull request that brought them was
-  # checked.
+  # when the job runs, not from the event, so a re-run reads it as it stands
+  # then: `regression-rejudge.yml` re-runs this job when the description, the
+  # title, or a `fix` label changes. Pushes to `main` skip it: the pull request
+  # that brought them was checked.
   regression:
     if: ${{ github.event_name == 'pull_request' && !github.event.pull_request.draft }}
     runs-on: ubuntu-latest

@@ -2,10 +2,9 @@
 
 A test is owed for every issue it closes that is labelled `fix` ([`fixes`]),
 unless its description says why none can, on a line of its own, in a few
-words ([`excused`]). [`reading`] says both in one line: CI's `regression` job
-records it on its check run, in a notice titled [`READING`], and the merge
-queue (`tools/merge_queue/owed.py`) compares it with its own reading at merge
-time. Both spell it here, so the two can only disagree about what they read.
+words ([`excused`]). CI's `regression` job reads them, and so does the merge
+queue (`tools/merge_queue/judge.py`), which waits for a `regression` run newer
+than a `fix` label.
 
 Only the standard library: `tools/regression.py` imports this as a script too.
 """
@@ -19,10 +18,6 @@ EXCEPTION = re.compile(
     r"^\s*[-*]?\s*\**no regression test on base\**\s*:(.*)$", re.IGNORECASE | re.MULTILINE
 )
 REASON_WORDS = 3
-# The title of the notice that records what a verdict was reached for, and
-# what it records when what the pull request closes could not be read.
-READING = "regression reading"
-UNREAD = "what it closes could not be read"
 
 
 def excused(body: str) -> str | None:
@@ -42,13 +37,3 @@ def fixes(issues: dict[int, dict]) -> list[int]:
         if "pull_request" not in issue
         and FIX in [label.get("name") for label in issue.get("labels") or []]
     )
-
-
-def reading(fixed: list[int], body: str) -> str:
-    """What a verdict is reached for: the `fix` issues the pull request closes,
-    and whether the description excuses them. The job records it and the
-    merge queue compares it with its own reading, so both spell it here."""
-    if not fixed:
-        return f"it closes no `{FIX}` issue"
-    numbers = ", ".join(f"#{n}" for n in fixed)
-    return f"it closes {numbers}, labelled `{FIX}`" + ("; excused" if excused(body) else "")

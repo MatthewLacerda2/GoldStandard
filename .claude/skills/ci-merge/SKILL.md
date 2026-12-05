@@ -64,9 +64,10 @@ workflows is a change here.
 - **`regression` runs on every pull request**: one closing a `fix` issue (by
   its description, title or a commit message) needs a changed test that fails
   on the base (`make regression PR=N` locally), or an exception line in its
-  description. It reads them when it runs and records what it read; an edit
-  starts no run, but the queue re-runs the job before a merge when the record
-  no longer matches. Re-run it yourself to see the verdict sooner.
+  description. It reads them when it runs. An edited description or title,
+  or `fix` put on an issue, starts no CI run but re-runs this one job, and
+  `CI ok` with it (`regression-rejudge.yml`, once the run has finished;
+  `make regression-rejudge PR=N` does it by hand).
 - **A draft runs nothing.** Every job is skipped on a draft, so marking a pull
   request ready is the moment anything is checked (`ready_for_review` starts
   the run); until then the local gates are all you have. Push first, then mark
@@ -135,11 +136,12 @@ and label; it spends no tokens.
   (`gh pr edit` is GraphQL, which some proxies refuse). The label is
   the go-ahead, not the proof. Before every merge the queue checks it again:
   every check `.github/rulesets/main.json` requires (`CI ok`) passed on
-  the head commit, the review record names that head (`independent-review`,
-  *Answering the findings*), what the description closes may be closed, the
-  `regression` verdict on the head was reached for what it closes now (else
-  the job is re-run and waited on), it does not conflict with `main`, and
-  `main` is not red.
+  the head commit, with no job started after it still going or failed (a
+  re-judged `regression`), the review record names that head
+  (`independent-review`, *Answering the findings*), what the description
+  closes may be closed, no `fix` went on an issue it closes after
+  `regression` last ran, it does not conflict with `main`, and `main` is not
+  red.
 - **One watch per clone, in the background**:
   `make queue ARGS=--watch > <scratchpad>/queue.log 2>&1`, and follow the log
   for `HANDED BACK|stopped:|resume:` rather than the watch itself. A watch ends

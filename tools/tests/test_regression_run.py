@@ -17,7 +17,6 @@ from pathlib import Path
 from unittest import mock
 
 from tools import regression
-from tools.regression_owed import READING, UNREAD
 
 BUGGY = "def double(x):\n    return x + 2\n"
 FIXED = "def double(x):\n    return x * 2\n"
@@ -240,19 +239,9 @@ class Plan(ScratchRepository):
         self.assertEqual(self.plan("", ["fix"], commits=("Double, fixes #1",))[0], 1)
         self.assertEqual(self.plan("", ["fix"])[0], 0)
 
-    def test_plan_records_what_it_judged_for_the_queue(self) -> None:
-        self.fix()
-        self.plan("Closes #1", ["fix"])
-        notice = f"::notice title={READING}::it closes #1, labelled `fix`\n"
-        self.assertIn(notice, self.said.getvalue())
-        self.plan(f"Closes #1\n{REASON}", ["fix"])
-        self.assertIn("labelled `fix`; excused\n", self.said.getvalue())
-
     def test_an_issue_that_cannot_be_read_is_refused(self) -> None:
         self.fix()
         self.assertEqual(self.plan("Closes #2", ["fix"])[0], 1)
-        # Recorded as unread, not as no reading: the queue re-runs it.
-        self.assertIn(f"::notice title={READING}::{UNREAD}\n", self.said.getvalue())
 
     def test_a_call_github_did_not_answer_blames_no_number(self) -> None:
         self.fix()
