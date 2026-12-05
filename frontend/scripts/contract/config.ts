@@ -22,10 +22,13 @@ export function isExcludedReader(fileName: string): boolean {
 
 /** Findings that are not findings: a field read by a name no code spells (a
  *  column's string accessor, `Object.entries`, an export of the whole row),
- *  or one a standard makes the backend send. Keyed as the gate prints it
- *  (`unread lib/schemas/items.ts#Item.name`), each with its reason. An entry nothing matches any
- *  more is reported, so the list stays true. */
+ *  one a standard makes the backend send, or one that tells this app nothing
+ *  (the same value on every row it can see). Keyed as the gate prints it
+ *  (`unread lib/schemas/items.ts#Item.name`), each with its reason. An entry
+ *  nothing matches any more is reported, so the list stays true. */
 export const ALLOWED: Readonly<Record<string, string>> = {
   "unread lib/schemas/auth.ts#TokenResponse.token_type":
     "OAuth 2.0 (RFC 6749, section 5.1) makes a token response carry it; the client only speaks bearer",
+  "unread lib/schemas/items.ts#Item.owner_id":
+    "reads are scoped to the signed-in user, so every item this app lists is its own and the owner is the same on every row; the API still says whose an item is",
 };

@@ -15,8 +15,11 @@
     "empty": "No items yet.",
     "columns": {
       "name": "Name",
-      "description": "Description"
+      "description": "Description",
+      "created": "Created",
+      "updated": "Last changed"
     },
+    "timestamp": "{{date, datetime(dateStyle: medium; timeStyle: short)}}",
     "form": {
       "namePlaceholder": "Item name",
       "descriptionPlaceholder": "Description",
