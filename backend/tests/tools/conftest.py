@@ -1,6 +1,7 @@
 """A throwaway git repository shaped like this one, for the mutation tools'
-tests: ``main`` holds a ``backend/utils/guard.py`` mutmut mutates and a
-``backend/services/fuel.py`` outside its scope, and the working tree is a
+tests: ``main`` holds a ``guard.py`` in ``backend/utils/`` that mutmut
+mutates and a ``fuel.py`` in ``backend/services/`` outside its scope, and the
+working tree is a
 branch off it (``scratch_repo.py`` holds the sources and the helper).
 
 Built once per session and copied for each test: a copy costs no git process.

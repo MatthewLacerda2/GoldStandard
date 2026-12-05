@@ -1,7 +1,9 @@
 """The comments of a code file, without its string literals.
 
 A check that reads what code says about itself reads its comments, never its
-strings: a test's made-up fixture is not a claim about the repository. The
+strings: a test's made-up fixture is not a claim about the repository. (The
+docs lint's `named-path` also reads docstrings, through `ast`: that is
+`Doc.docstrings` in `tools/docs_lint/core.py`.) The
 marker lint (`tools/markers.py`) and the docs lint (`tools/docs_lint/`) both
 read comments through `comments`, which gives the text of each comment by
 1-based line, in one of five syntaxes.

@@ -61,9 +61,9 @@ class EachSourceKind(unittest.TestCase):
 
 
 class WhatIsNotRead(unittest.TestCase):
-    def test_strings_are_never_read(self) -> None:
+    def test_strings_other_than_docstrings_are_never_read(self) -> None:
         files = {
-            "tools/x.py": f'FIXTURE = "{GONE}"\n"""A docstring naming {GONE}."""\n',
+            "tools/x.py": f'FIXTURE = "{GONE}"\n"""Not first, so no docstring: {GONE}."""\n',
             "frontend/src/a.ts": f"const a = '{GONE}'; const b = `// {GONE}`;\n",
             "tools/x.sh": f"echo '# {GONE}'\n",
         }
@@ -193,6 +193,38 @@ class MakeTargets(unittest.TestCase):
     def test_targets_are_read_from_rules_not_assignments(self) -> None:
         text = "a b: c\nd:: e\nX := 1\nY ?= 2\nZ ::= 3\nW :::= 4\n\tf: g\n"
         self.assertEqual(makefile_targets(text), {"a", "b", "d"})
+
+
+class Docstrings(unittest.TestCase):
+    """Python docstrings are read, as the tools describe themselves in them."""
+
+    CASES = {
+        "module": '"""Summary.\n\nSee {}.\n"""\n',
+        "class": 'class A:\n    """Summary.\n\n    See {}.\n    """\n',
+        "function": 'def f() -> None:\n    """Summary.\n\n    See {}.\n    """\n',
+        "async method": 'class A:\n    async def f(self) -> None:\n        """See {}."""\n',
+    }
+
+    def test_a_missing_path_in_a_docstring_is_flagged_on_its_line(self) -> None:
+        for kind, template in self.CASES.items():
+            with self.subTest(kind=kind):
+                line = template.count("\n", 0, template.index("{}")) + 1
+                self.assertEqual(
+                    found({"tools/x.py": template.format(GONE)}), [("tools/x.py", line)]
+                )
+
+    def test_an_existing_path_in_a_docstring_passes(self) -> None:
+        for kind, template in self.CASES.items():
+            with self.subTest(kind=kind):
+                self.assertEqual(found({"tools/x.py": template.format(REAL)}), [])
+
+    def test_a_file_that_is_not_python_has_no_docstrings(self) -> None:
+        self.assertEqual(found({"tools/x.py": f'"""See {GONE}."""\ndef (\n'}), [])
+
+    def test_an_allow_in_the_docstring_excuses_its_line_and_the_next(self) -> None:
+        allow = "lint: allow(named-path) a project made from it adds it"
+        text = f'"""Summary.\n\n{allow}:\n{GONE}.\n\n{GONE}.\n"""\n'
+        self.assertEqual(found({"tools/x.py": text}), [("tools/x.py", 6)])
 
 
 class Allows(unittest.TestCase):

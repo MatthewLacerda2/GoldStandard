@@ -1,7 +1,7 @@
 """`reference-toc`: a long reference page says what it holds near its top.
 
 A reference page (a `.md` under a `.claude/skills/` folder other than a
-`SKILL.md`, or one under `docs/`) is opened when a task needs part of it. A
+`SKILL.md`, or one in the top-level `docs` folder) is opened when a task needs part of it. A
 `Contents` heading near the top lets a reader that previews the file see its
 scope and jump, instead of reading it whole.
 """

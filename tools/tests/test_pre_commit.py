@@ -3,7 +3,7 @@
 The real hook and the real Makefile run, with a stub standing in for `python`,
 `bun` and `ruff`: it records its arguments and git's environment, and fails
 while a `fail` file exists, bar the pin checks: it answers `--version` as the
-pinned ruff, and passes the backend's `tools/pins.py` unless a `drift` file
+pinned ruff, and passes `backend/tools/pins.py` unless a `drift` file
 exists.
 """
 

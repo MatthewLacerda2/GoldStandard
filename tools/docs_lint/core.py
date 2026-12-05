@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import tokenize
 from collections.abc import Callable
@@ -24,6 +25,8 @@ _CODE_COMMENT = ("#", "//", "/*", "*")
 # A fence opens with three or more backticks or tildes, indented at most three
 # spaces, and closes with a run of the same character at least as long.
 _FENCE = re.compile(r" {0,3}(`{3,}|~{3,})(.*)")
+# What a docstring documents: its first statement, when that is a string.
+_DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
 
 
 def fenced_lines(lines: list[str]) -> frozenset[int]:
@@ -148,6 +151,30 @@ class Doc:
         except tokenize.TokenError, SyntaxError:
             found = read_comments("hash", self.text)  # not valid Python: read it by line
         return {line - 1: texts for line, texts in found.items()}
+
+    @cached_property
+    def docstrings(self) -> dict[int, str]:
+        """The text of each line of a Python file's module, class and function
+        docstrings, by 0-based line, as written in the source. Every other
+        string is left out, and so is a file that is not valid Python."""
+        if self.path.suffix != ".py":
+            return {}
+        try:
+            tree = ast.parse(self.text)
+        except SyntaxError, ValueError:
+            return {}
+        found: dict[int, str] = {}
+        for node in ast.walk(tree):
+            if not isinstance(node, _DOCUMENTED) or not node.body:
+                continue
+            first = node.body[0]
+            if not isinstance(first, ast.Expr) or not isinstance(first.value, ast.Constant):
+                continue
+            if isinstance(first.value.value, str):
+                source = ast.get_source_segment(self.text, first.value) or ""
+                for at, line in enumerate(source.splitlines()):
+                    found[first.lineno - 1 + at] = line
+        return found
 
 
 @dataclass(frozen=True)
