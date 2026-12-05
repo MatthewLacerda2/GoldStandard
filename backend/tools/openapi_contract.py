@@ -6,11 +6,11 @@ compares the frontend's hand-written types with. It lives under ``frontend/``
 so a backend change that rewrites it also runs the frontend's gates.
 
 It is the part of the app's OpenAPI document that gate reads, and nothing
-else: each path's operations, the schema of each one's 2xx JSON answer, and
-the component schemas those reach, each schema cut to its shape (``SHAPE``:
-its fields, items, members and references). A description, a title, an
-example, a request body or a parameter is not in it, so changing one leaves
-the file alone.
+else: each path's operations, the schema of each one's 2xx JSON answer and of
+its JSON request body, and the component schemas those reach, each schema cut
+to its shape (``SHAPE``: its fields and which are required, types, items,
+members and references). A description, a title, an example or a parameter is
+not in it, so changing one leaves the file alone.
 
 ``make back-build`` runs ``--check``: an answer whose shape changed without
 the contract being regenerated fails the build, naming the command that
@@ -32,13 +32,15 @@ from typing import Any
 CONTRACT = Path(__file__).resolve().parents[2] / "frontend" / "openapi.json"
 REGENERATE = "make openapi"
 METHODS = ("get", "post", "put", "patch", "delete")
-# What a schema keeps: what `frontend/scripts/contract/` walks, and the other
-# places a schema nests one (a tuple's `prefixItems`, a record's
+# What a schema keeps: what `frontend/scripts/contract/` walks (`required` only
+# for request bodies, where a field left out is a 422), and the other places a
+# schema nests one (a tuple's `prefixItems`, a record's
 # `propertyNames`), so a component reached only there is in the contract too.
 SHAPE = (
     "$ref",
     "type",
     "properties",
+    "required",
     "items",
     "prefixItems",
     "additionalProperties",
@@ -81,6 +83,19 @@ def _answers(operation: dict[str, Any]) -> dict[str, Any]:
     return answers
 
 
+def _body(operation: dict[str, Any]) -> dict[str, Any]:
+    """An operation's JSON request body as its shape, with whether it must be
+    sent; nothing when it takes none (or takes only a form or a file)."""
+    body = operation.get("requestBody", {})
+    schema = body.get("content", {}).get("application/json", {}).get("schema")
+    if schema is None:
+        return {}
+    shaped: dict[str, Any] = {"content": {"application/json": {"schema": shape(schema)}}}
+    if body.get("required"):
+        shaped["required"] = True
+    return {"requestBody": shaped}
+
+
 def _refs(schema: Any) -> list[str]:
     """The component names a shaped schema points at, directly or nested."""
     if isinstance(schema, list):
@@ -100,7 +115,9 @@ def contract(spec: dict[str, Any]) -> dict[str, Any]:
     """The part of the app's OpenAPI document the frontend's gate reads."""
     paths: dict[str, Any] = {}
     for path, item in spec.get("paths", {}).items():
-        operations = {m: {"responses": _answers(item[m])} for m in METHODS if m in item}
+        operations = {
+            m: {"responses": _answers(item[m]), **_body(item[m])} for m in METHODS if m in item
+        }
         if operations:
             paths[path] = operations
     components = spec.get("components", {}).get("schemas", {})
@@ -153,7 +170,8 @@ def main(argv: list[str], spec: dict[str, Any] | None = None, path: Path = CONTR
     if not is_current(spec, path):
         print(
             f"openapi contract: {path.name} is missing or does not match what the endpoints"
-            " answer: an answer's shape (a field, a type, an endpoint) changed without it."
+            " answer and take: a shape (a field, a type, a request body, an endpoint) changed"
+            " without it."
             f" Run `{REGENERATE}` and commit the file; the frontend's contract gate then"
             " judges the change.",
             file=sys.stderr,

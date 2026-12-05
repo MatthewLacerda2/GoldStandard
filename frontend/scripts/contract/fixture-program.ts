@@ -94,6 +94,12 @@ export const okWith = (schema: Schema) => ({
   responses: { "200": { content: { "application/json": { schema } } } },
 });
 
+/** A JSON request body taking `schema`; one that must be sent unless `required` is false. */
+export const takes = (schema: Schema, required = true) => ({
+  content: { "application/json": { schema } },
+  ...(required ? { required } : {}),
+});
+
 export const object = (...fields: string[]): Schema => ({
   type: "object",
   properties: Object.fromEntries(fields.map((f) => [f, { type: "string" }])),

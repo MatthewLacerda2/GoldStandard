@@ -93,7 +93,7 @@ back-deadcode:
 back-build:
 	cd backend && $(PYTHON) -m tools.openapi_contract --check
 
-# Regenerate frontend/openapi.json after a response model changes.
+# Regenerate frontend/openapi.json after a response or request model changes.
 openapi:
 	cd backend && $(PYTHON) -m tools.openapi_contract --write
 

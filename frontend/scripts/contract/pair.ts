@@ -1,24 +1,30 @@
 // Walks a TypeScript type and the backend schema it mirrors side by side —
 // arrays to their items, records to their values, each field to its own —
 // and notes, per field of each backend schema, whether the frontend declares
-// it, per declared field, whether the backend sends it, and where the two
-// disagree on what a value is: a list, an object, or a scalar.
+// it, per declared field, whether the backend has it, and where the two
+// disagree on what a value is: a list, an object, which scalar (a string, a
+// number, a boolean), and whether it can be null. An answer is the backend's
+// to send and the frontend's to read; a request body is the other way round,
+// and there a field the backend requires must not be one the frontend may
+// leave out.
 import ts from "typescript";
 import { isOpaque, refName, type OpenApi, type Schema } from "./openapi";
 import { elementOf, rootsOf, typeId } from "./types";
 
 export interface Pairing {
-  /** `Schema.field` -> whether some frontend type declares it. */
-  sent: Map<string, boolean>;
-  /** A declared field's property symbols -> the backend schemas that do not send it. */
+  /** `Schema.field`, each field of a paired backend schema -> whether some
+   *  frontend type declares it. */
+  declared: Map<string, boolean>;
+  /** A declared field's property symbols -> the backend schemas that lack it. */
   phantom: Map<ts.Symbol, Set<string>>;
-  /** Every backend schema some frontend type was paired with. */
-  schemas: Set<string>;
-  /** Where a frontend type reads a value as another kind than the backend
-   *  sends (the field, `ItemRead.tags`, or the operation, `GET /api/v1/items`)
-   *  -> how they differ. */
+  /** Where a frontend type and the backend disagree on a value (the field,
+   *  `ItemRead.tags`, or the operation, `GET /api/v1/items`) -> how. */
   mismatched: Map<string, string>;
 }
+
+/** Which way a value goes: an answer the backend sends and the frontend
+ *  reads, or a request body the frontend sends and the backend takes. */
+export type Direction = "answer" | "body";
 
 interface Member {
   name?: string;
@@ -26,12 +32,7 @@ interface Member {
 }
 
 export function createPairing(): Pairing {
-  return {
-    sent: new Map(),
-    phantom: new Map(),
-    schemas: new Set(),
-    mismatched: new Map(),
-  };
+  return { declared: new Map(), phantom: new Map(), mismatched: new Map() };
 }
 
 export function pair(
@@ -42,9 +43,11 @@ export function pair(
   /** What the schema is called when it has no name of its own: the operation. */
   label: string,
   into: Pairing,
+  direction: Direction = "answer",
 ): void {
   const seen = new Set<string>();
   const components = spec.components?.schemas ?? {};
+  const sides = SIDES[direction];
 
   const parts = (t: ts.Type): ts.Type[] =>
     t.isUnion()
@@ -60,18 +63,19 @@ export function pair(
   const walk = (t: ts.Type, s: Schema, at: string) => {
     const members = resolve(s);
     if (members.length === 0) return;
+    // Each field's own verdict, before a pair already walked is skipped.
+    const ours = tsValues(checker, t);
+    const theirs = schemaValues(components, s);
+    const kinds = kindsDiffer(ours, theirs, sides);
+    const differ = kinds ?? scalarsDiffer(ours, theirs, sides);
+    if (differ) into.mismatched.set(at, differ);
+    if (kinds) return;
     const owners = members.map((m) => m.name ?? at);
     const key = `${typeId(t)}>${owners.join("|")}`;
     if (seen.has(key)) return;
     seen.add(key);
     const owner = [...new Set(owners)].join(" | ");
-    const differ = kindsDiffer(checker, parts(t), members);
-    if (differ) {
-      into.mismatched.set(at, differ);
-      return;
-    }
     if (members.some((m) => isOpaque(m.schema))) return;
-    for (const m of members) if (m.name) into.schemas.add(m.name);
     const tsParts = parts(t).filter(isObject);
     if (tsParts.length === 0) return;
 
@@ -124,14 +128,29 @@ export function pair(
       for (const [field, fieldSchema] of Object.entries(fields)) {
         const props = declared.get(field);
         const fieldKey = `${sender}.${field}`;
-        into.sent.set(fieldKey, (into.sent.get(fieldKey) ?? false) || !!props);
+        into.declared.set(
+          fieldKey,
+          (into.declared.get(fieldKey) ?? false) || !!props,
+        );
         for (const prop of props ?? [])
           walk(checker.getTypeOfSymbol(prop), fieldSchema, fieldKey);
+        // A body that may leave out a field the backend requires is refused
+        // (422). An answer's `required` is not compared: FastAPI writes every
+        // field of a response model, defaults included, whatever it says.
+        const leftOut =
+          direction === "body" &&
+          m.schema.required?.includes(field) &&
+          props?.some((prop) => mayBeLeftOut(checker, prop));
+        if (leftOut && !into.mismatched.has(fieldKey))
+          into.mismatched.set(
+            fieldKey,
+            "may be left out, and the backend requires it",
+          );
       }
       for (const [field, props] of declared)
         declaredSomewhere.set(field, props);
     }
-    // A field the frontend declares that no member sends, unless one of them
+    // A field the frontend declares that no member has, unless one of them
     // takes any field (`extra="allow"`).
     if (objects.some((m) => !!m.schema.additionalProperties)) return;
     for (const [field, props] of declaredSomewhere) {
@@ -149,10 +168,10 @@ export function pair(
   walk(type, schema, label);
 }
 
-/** An answer the frontend reads as nothing (`void`, `unknown`): every field
- *  it sends is one no frontend type declares, unless another request's type
- *  declares it. Turning `request<Row>` into `request<unknown>` must not
- *  quiet the gate. */
+/** An answer the frontend reads as nothing (`void`, `unknown`), or a body it
+ *  sends typed as nothing: every field of the schema is one no frontend type
+ *  declares, unless another request's type declares it. Turning
+ *  `request<Row>` into `request<unknown>` must not quiet the gate. */
 export function discard(
   spec: OpenApi,
   schema: Schema,
@@ -166,15 +185,14 @@ export function discard(
       if (seen.has(m.schema) || isOpaque(m.schema)) continue;
       seen.add(m.schema);
       const owner = m.name ?? at;
-      if (m.name) into.schemas.add(m.name);
       const { items, properties, additionalProperties: values } = m.schema;
       if (m.schema.type === "array" && items) visit(items, `${owner}[]`);
       else if (!properties && typeof values === "object")
         visit(values, `${owner}{}`);
       for (const field of Object.keys(properties ?? {})) {
-        into.sent.set(
+        into.declared.set(
           `${owner}.${field}`,
-          into.sent.get(`${owner}.${field}`) ?? false,
+          into.declared.get(`${owner}.${field}`) ?? false,
         );
       }
     }
@@ -203,61 +221,168 @@ function resolveSchema(
   return [{ name, schema: s }];
 }
 
+// What a value may be, on either side.
+type Value =
+  "string" | "number" | "boolean" | "bigint" | "null" | "list" | "object";
 type Kind = "list" | "object" | "scalar";
+
+// In the order a finding names them.
+const VALUES: Record<Value, { name: string; kind?: Kind }> = {
+  string: { name: "a string", kind: "scalar" },
+  number: { name: "a number", kind: "scalar" },
+  boolean: { name: "a boolean", kind: "scalar" },
+  bigint: { name: "a bigint", kind: "scalar" },
+  list: { name: "a list", kind: "list" },
+  object: { name: "an object", kind: "object" },
+  null: { name: "null" },
+};
+const SCALAR_OR_NULL = new Set<Value>([
+  "string",
+  "number",
+  "boolean",
+  "bigint",
+  "null",
+]);
 const KIND_NAMES: Record<Kind, string> = {
   list: "a list",
   object: "an object",
   scalar: "a scalar",
 };
 
-// How a value is read and how it is sent, when no kind is both: an answer
-// read as one object that is a list, a list read as one object, a field read
-// as an object that is a string. `undefined` when they agree, or when either
-// side says nothing (`any`, `unknown`, a schema with no type).
+/** How a finding words each side: the frontend's first, the backend's second. */
+const SIDES: Record<Direction, readonly [string, string]> = {
+  answer: ["read as", "sent as"],
+  body: ["sent as", "taken as"],
+};
+
+// How the two sides differ when no kind is both: an answer read as one object
+// that is a list, a field read as an object that is a string. `undefined`
+// when they agree, or when either side says nothing (`any`, `unknown`, a
+// schema with no type).
 function kindsDiffer(
-  checker: ts.TypeChecker,
-  tsParts: readonly ts.Type[],
-  members: readonly Member[],
+  ours: Set<Value> | undefined,
+  theirs: Set<Value> | undefined,
+  [frontend, backend]: readonly [string, string],
 ): string | undefined {
-  const read = new Set<Kind>();
-  for (const part of tsParts) {
-    const kind = tsKind(checker, part);
-    if (!kind) return undefined;
-    read.add(kind);
-  }
-  const sent = new Set<Kind>();
-  for (const { schema } of members) {
-    const kind = schemaKind(schema);
-    if (!kind) return undefined;
-    sent.add(kind);
-  }
+  if (!ours || !theirs) return undefined;
+  const kinds = (values: Set<Value>) =>
+    new Set([...values].flatMap((v) => VALUES[v].kind ?? []));
+  const read = kinds(ours);
+  const sent = kinds(theirs);
   if (read.size === 0 || [...read].some((kind) => sent.has(kind)))
     return undefined;
-  const names = (kinds: Set<Kind>) =>
-    [...kinds].map((kind) => KIND_NAMES[kind]).join(" or ");
-  return `read as ${names(read)}, sent as ${names(sent)}`;
+  const names = (set: Set<Kind>) =>
+    [...set].map((kind) => KIND_NAMES[kind]).join(" or ");
+  return `${frontend} ${names(read)}, ${backend} ${names(sent)}`;
 }
 
-const SCALAR =
-  ts.TypeFlags.StringLike |
-  ts.TypeFlags.NumberLike |
-  ts.TypeFlags.BooleanLike |
-  ts.TypeFlags.BigIntLike |
-  ts.TypeFlags.EnumLike;
+// How the two sides differ in their scalars and null: a field read as a
+// number that is sent as a string, or read as a string that may be sent as
+// null. The types mirror the backend's models, so they must say the same
+// thing, not merely overlap.
+function scalarsDiffer(
+  ours: Set<Value> | undefined,
+  theirs: Set<Value> | undefined,
+  [frontend, backend]: readonly [string, string],
+): string | undefined {
+  if (!ours || !theirs) return undefined;
+  const order = Object.keys(VALUES) as Value[];
+  const scalars = (set: Set<Value>) =>
+    order.filter((v) => set.has(v) && SCALAR_OR_NULL.has(v)).join();
+  if (scalars(ours) === scalars(theirs)) return undefined;
+  const names = (set: Set<Value>) =>
+    order
+      .filter((v) => set.has(v))
+      .map((v) => VALUES[v].name)
+      .join(" or ");
+  return `${frontend} ${names(ours)}, ${backend} ${names(theirs)}`;
+}
 
-function tsKind(checker: ts.TypeChecker, type: ts.Type): Kind | undefined {
+const SCALARS: [ts.TypeFlags, Value][] = [
+  [ts.TypeFlags.StringLike, "string"],
+  [ts.TypeFlags.NumberLike, "number"],
+  [ts.TypeFlags.BooleanLike, "boolean"],
+  [ts.TypeFlags.BigIntLike, "bigint"],
+];
+const scalarOf = (type: ts.Type) =>
+  SCALARS.find(([flags]) => type.flags & flags)?.[1];
+
+// What a TypeScript type may be; `undefined` (left out of the JSON) is no
+// value. `undefined` when it says nothing: `any`, `unknown`, a type parameter.
+function tsValues(
+  checker: ts.TypeChecker,
+  type: ts.Type,
+): Set<Value> | undefined {
+  const values = new Set<Value>();
+  for (const part of type.isUnion() ? type.types : [type]) {
+    if (part.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) continue;
+    const value = tsValue(checker, part);
+    if (!value) return undefined;
+    values.add(value);
+  }
+  return values.size > 0 ? values : undefined;
+}
+
+function tsValue(checker: ts.TypeChecker, type: ts.Type): Value | undefined {
+  if (type.flags & ts.TypeFlags.Null) return "null";
   if (elementOf(checker, type)) return "list";
-  if (type.flags & SCALAR) return "scalar";
+  const scalar = scalarOf(type);
+  if (scalar) return scalar;
   // A branded scalar (`string & { __brand: "Id" }`) is still a scalar.
   if (type.isIntersection())
-    return type.types.some((t) => t.flags & SCALAR) ? "scalar" : "object";
+    return type.types.map(scalarOf).find(Boolean) ?? "object";
   return type.flags & ts.TypeFlags.Object ? "object" : undefined;
 }
 
-function schemaKind(schema: Schema): Kind | undefined {
-  if (schema.type === "array") return "list";
-  if (schema.type === "object" || schema.properties) return "object";
-  if (typeof schema.additionalProperties === "object") return "object";
-  const scalars = ["string", "number", "integer", "boolean"];
-  return schema.type && scalars.includes(schema.type) ? "scalar" : undefined;
+// What a schema may be, nulls included, through its `$ref`s and unions.
+function schemaValues(
+  components: Record<string, Schema>,
+  s: Schema,
+  seen: ReadonlySet<string> = new Set(),
+): Set<Value> | undefined {
+  if (s.$ref) {
+    const name = refName(s.$ref);
+    const target = components[name];
+    if (!target || seen.has(name)) return undefined;
+    return schemaValues(components, target, new Set([...seen, name]));
+  }
+  const union = s.anyOf ?? s.oneOf;
+  if (union) {
+    const values = new Set<Value>();
+    for (const member of union) {
+      const more = schemaValues(components, member, seen);
+      if (!more) return undefined;
+      more.forEach((v) => values.add(v));
+    }
+    return values.size > 0 ? values : undefined;
+  }
+  if (s.allOf?.length === 1) return schemaValues(components, s.allOf[0], seen);
+  const value = schemaValue(s);
+  return value && new Set([value]);
+}
+
+function schemaValue(s: Schema): Value | undefined {
+  const byType: Record<string, Value> = {
+    string: "string",
+    integer: "number",
+    number: "number",
+    boolean: "boolean",
+    null: "null",
+    array: "list",
+    object: "object",
+  };
+  if (s.type) return byType[s.type];
+  if (s.properties || typeof s.additionalProperties === "object")
+    return "object";
+  return undefined;
+}
+
+// Whether a request body may go without the field: `?`, or `undefined` among
+// its types (`JSON.stringify` drops it).
+function mayBeLeftOut(checker: ts.TypeChecker, prop: ts.Symbol): boolean {
+  if (prop.flags & ts.SymbolFlags.Optional) return true;
+  const type = checker.getTypeOfSymbol(prop);
+  return (type.isUnion() ? type.types : [type]).some(
+    (t) => !!(t.flags & ts.TypeFlags.Undefined),
+  );
 }

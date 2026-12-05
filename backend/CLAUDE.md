@@ -69,7 +69,7 @@ fields it reads.
 `back-lint` (ruff + ruff-format + `house_lint.py`) ·
 `back-deadcode` (`tools/deadcode.py`: code nothing calls, or only the tests
 do) · `back-build` (imports `main`, and fails when `frontend/openapi.json` no longer
-matches what the endpoints answer: run `make openapi` and commit it) ·
+matches what the endpoints answer and take: run `make openapi` and commit it) ·
 `back-test` (pytest). Green before you push. Once `make setup` has run, each
 commit touching `backend/` runs `back-lint` first; `make back-fix` fixes what ruff can.
 

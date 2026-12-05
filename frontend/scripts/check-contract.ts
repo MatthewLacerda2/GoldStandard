@@ -6,26 +6,34 @@
 // `contract/config.ts`), pairs the type it reads the answer as with the
 // endpoint's answer in the backend's contract (`frontend/openapi.json`,
 // written by `make openapi`; `make back-build` fails when it is stale), and
-// reports five kinds of finding:
+// the type of the body it sends with the endpoint's request body, and reports
+// six kinds of finding:
 //
 //   unread      a field a response type declares that no code reads (the
 //               schema modules, tests and mocks are not readers);
 //   undeclared  a field a paired backend answer sends that no frontend type
 //               declares — so nothing reads it either;
-//   phantom     a field a frontend type declares that its endpoint never sends;
-//   mismatched  a value read as another kind than it is sent: a list read as
-//               one object, an object read as a list or a string, and so on;
+//   unsent      a field a paired request body takes that no frontend body
+//               type declares — so nothing sends it;
+//   phantom     a field a frontend type declares that its endpoint never
+//               sends, or never takes (Pydantic drops it unread);
+//   mismatched  a value one side has as another than the other side does: a
+//               list read as one object, a number read as a string, a string
+//               that may be sent as null read as never null; a body field the
+//               backend requires that the frontend may leave out; a body only
+//               one side has;
 //   unpaired    a request whose answer cannot be matched to an endpoint: the
 //               path is built out of sight. Give the type it reads the
 //               answer as a `/** @backend SchemaName */` tag.
 //
-// So it compares field names and what kind each value is (list, object,
-// scalar), nesting included; it does not compare a scalar's type (string or
-// number), nullability, or request bodies, and an endpoint no request calls
-// is not looked at. How a read is told from a declaration or a write, and how
-// a read through a parameter of another type counts, is in
-// `contract/analyze.ts`; how a request is matched to its operation, in
-// `contract/requests.ts`.
+// So it compares field names, what each value is (a list, an object, a
+// string, a number, a boolean) and whether it can be null, nesting included,
+// both ways; and whether a body field the backend requires may be left out.
+// An endpoint no request calls is not looked at. How a read is told from a
+// declaration or a write, and how a read through a parameter of another type
+// counts, is in `contract/analyze.ts`; how a request is matched to its
+// operation and its body found, in `contract/requests.ts`; how a type is
+// compared with a schema, in `contract/pair.ts`.
 //
 // Today's findings are held against the baseline (`contract/baseline.txt`,
 // only shrinks: a line no longer found is reported, a line the base branch
@@ -111,10 +119,13 @@ for (const line of verdict.grown) {
 }
 if (problems > 0) {
   console.error(
-    "\nThe frontend's types and the backend's answers must agree, and a field nobody reads is" +
+    "\nThe frontend's types and the backend's answers and request bodies must agree, and a field nobody reads is" +
       " not sent: declare and read it, or remove it from the backend's response model (then" +
-      " `make openapi`) and from the frontend's type. A value read as another kind than it is sent" +
-      " (a list read as one object) is fixed in the frontend's type or the request. A field read in a way the analysis cannot" +
+      " `make openapi`) and from the frontend's type. A field a request body takes that the frontend never sends:" +
+      " declare it in the type of the body the request sends, or remove it from the backend's request model (then `make openapi`)." +
+      " A mismatched value (a list read as one object, a number read as a string, a null the type does not allow, a" +
+      " required body field the type marks optional) is fixed in the frontend's type, which mirrors the backend's model," +
+      " or in the request; when the backend is the side that is wrong, fix its model and run `make openapi`. A field read in a way the analysis cannot" +
       " see (a string accessor, Object.entries, a whole-row export) goes in ALLOWED" +
       " (scripts/contract/config.ts) with the reason. A request it cannot pair takes a" +
       " `/** @backend SchemaName */` tag on the type it reads the answer as.",
@@ -122,7 +133,7 @@ if (problems > 0) {
   process.exit(1);
 }
 console.log(
-  `${NAME}: ${stats.fields} fields of ${stats.requests} requests (${stats.paired} paired with the contract), ` +
+  `${NAME}: ${stats.fields} fields of ${stats.requests} requests (${stats.paired} paired with the contract, ${stats.bodies} bodies), ` +
     `${baseline.lines.length} in the baseline, ${Object.keys(ALLOWED).length} allowed — ${seconds}s.`,
 );
 

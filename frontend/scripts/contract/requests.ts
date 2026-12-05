@@ -1,6 +1,7 @@
 // Where the frontend asks the API for JSON: every call of a fetcher of the
 // API client (`request<T>`, `CLIENT` in `config.ts`), the paths it can ask for as far as the code
-// spells them, its methods, and the type it reads the answer as.
+// spells them, its methods, the type it reads the answer as, and the type of
+// the body it sends.
 import ts from "typescript";
 import { DYNAMIC, HTTP_METHODS } from "./openapi";
 import { constInitializer, declarationOf } from "./types";
@@ -17,6 +18,10 @@ export interface Request {
   methods: string[];
   /** What the answer is read as (`T`, awaited). */
   type: ts.Type;
+  /** What the JSON body it sends is typed as: the `body` of its options, as
+   *  the code types them (a constant, a helper's answer, a spread); none when
+   *  their type has no `body`, or one that is only `undefined`. */
+  body: ts.Type | undefined;
 }
 
 /** The API client: its module's file name, and the functions there that fetch. */
@@ -49,6 +54,7 @@ export function findRequests(
           paths: pathsOf(checker, pathArg),
           methods,
           type,
+          body: initArg && bodyOf(checker, initArg),
         });
       }
     }
@@ -58,6 +64,19 @@ export function findRequests(
     if (!sf.isDeclarationFile && isReaderFile(sf.fileName)) visit(sf);
   }
   return requests;
+}
+
+// The type of the `body` an init carries, without `undefined` and `null`.
+function bodyOf(
+  checker: ts.TypeChecker,
+  init: ts.Expression,
+): ts.Type | undefined {
+  const prop = checker.getTypeAtLocation(init).getProperty("body");
+  if (!prop) return undefined;
+  const type = checker.getNonNullableType(
+    checker.getTypeOfSymbolAtLocation(prop, init),
+  );
+  return type.flags & ts.TypeFlags.Never ? undefined : type;
 }
 
 // Whether a call is of one of the client's fetchers, however it was imported.

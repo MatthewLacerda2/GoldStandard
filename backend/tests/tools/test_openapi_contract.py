@@ -44,6 +44,7 @@ def _spec(**schemas: dict) -> dict:
 def test_shape_keeps_fields_items_members_and_refs_only():
     assert oc.shape(ROW) == {
         "type": "object",
+        "required": ["id"],
         "properties": {
             "id": {"type": "string"},
             "tags": {"type": "array", "items": {"$ref": "#/components/schemas/Tag"}},
@@ -79,6 +80,36 @@ def test_contract_keeps_2xx_json_answers_and_the_components_they_reach():
     }
     # `Tag` is reached through `Row`; `Unused` is no answer's, so it is left out.
     assert sorted(result["components"]["schemas"]) == ["Row", "Tag"]
+
+
+def test_contract_keeps_json_request_bodies_and_the_components_they_reach():
+    spec = _spec(Tag={"type": "object"}, RowIn={**ROW, "title": "RowIn"})
+    body = {"$ref": "#/components/schemas/RowIn"}
+    spec["paths"]["/rows"]["post"] = {
+        "requestBody": {
+            "required": True,
+            "description": "The row to add.",
+            "content": {"application/json": {"schema": body}},
+        },
+        "responses": {"201": {"content": {"application/json": {"schema": body}}}},
+    }
+    # A form is no JSON body, and a body that may be left out says nothing of it.
+    form = {"content": {"application/x-www-form-urlencoded": {"schema": body}}}
+    spec["paths"]["/rows"]["put"] = {"requestBody": form, "responses": {}}
+    spec["paths"]["/rows"]["patch"] = {
+        "requestBody": {"content": {"application/json": {"schema": body}}},
+        "responses": {},
+    }
+    result = oc.contract(spec)
+    assert result["paths"]["/rows"]["post"]["requestBody"] == {
+        "required": True,
+        "content": {"application/json": {"schema": body}},
+    }
+    assert "requestBody" not in result["paths"]["/rows"]["put"]
+    assert result["paths"]["/rows"]["patch"]["requestBody"] == {
+        "content": {"application/json": {"schema": body}},
+    }
+    assert result["components"]["schemas"]["RowIn"]["required"] == ["id"]
 
 
 def test_render_is_stable_and_sorted():
