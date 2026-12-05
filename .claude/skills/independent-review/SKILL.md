@@ -41,7 +41,7 @@ Before the merge, when the PR hits any **trigger**:
   `frontend/src/lib/api/client.ts` carries the token.
 - **A refactor**, on either side: code moved across files or layers with the
   intent of unchanged behaviour, or any PR adding more than ~1000 lines.
-- **CI and the gates** — `.github/workflows/`, the `Makefile`,
+- **CI and the gates** — `.github/workflows/`, the `Makefile` and `make/`,
   `backend/tools/`, `frontend/eslint-rules/`, `frontend/scripts/`,
   `frontend/eslint.config.ts`, `frontend/knip.ts`, or the lint and test config the gates run.
 

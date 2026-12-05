@@ -246,8 +246,9 @@ the current or a previous prompt**: an explicit instruction wins.
 
 ## The no-drift meta-pattern
 
-One `Makefile` defines every gate; **CI runs those exact targets.** Never add a
-check that only runs in CI, or only locally.
+One `Makefile`, with the `make/` files it includes, defines every gate; **CI
+runs those exact targets.** Never add a check that only runs in CI, or only
+locally.
 
 ```
 make check      # everything

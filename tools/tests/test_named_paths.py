@@ -47,6 +47,7 @@ class EachSourceKind(unittest.TestCase):
         ".githooks/pre-push": "#!/bin/sh\n# see {}\n",
         ".github/workflows/ci.yml": "on: push  # see {}\n",
         "Makefile": "x: ## see {}\n\techo\n",
+        "make/x.mk": "x: ## see {}\n\techo\n",
     }
 
     def test_a_missing_path_is_flagged(self) -> None:
@@ -191,6 +192,12 @@ class MakeTargets(unittest.TestCase):
         text = "make sure; `make PYTHON=x`; `cmake gone`; `make <target>`\n"
         self.assertEqual(found({"CLAUDE.md": text}), [])
 
+    def test_a_target_in_an_included_file_counts(self) -> None:
+        files = {"make/x.mk": "made:\n", "CLAUDE.md": "`make made`, `make check`\n"}
+        self.assertEqual(found(files), [])
+        self.assertEqual(named({"other/x.mk": "made:\n", "CLAUDE.md": "`make made`\n"}),
+                         ["make made"])  # fmt: skip
+
     def test_targets_are_read_from_rules_not_assignments(self) -> None:
         text = "a b: c\nd:: e\nX := 1\nY ?= 2\nZ ::= 3\nW :::= 4\n\tf: g\n"
         self.assertEqual(makefile_targets(text), {"a", "b", "d"})
@@ -276,7 +283,7 @@ class TheRepository(unittest.TestCase):
     def test_the_tree_is_read_from_git_and_the_makefile(self) -> None:
         tree = tree_of(ROOT)
         self.assertIn("tools/docs_lint/named_paths.py", tree.files)
-        self.assertIn("docs-lint", tree.targets)
+        self.assertTrue({"check", "docs-lint"} <= tree.targets)
         self.assertTrue(tree.has(".env"))
         self.assertFalse(tree.has(GONE))
 
@@ -290,15 +297,17 @@ class TheRepository(unittest.TestCase):
                 "d.md": "",
                 ".gitignore": "c.env\n",
                 "Makefile": "x:\n",
+                "make/y.mk": "y:\n",
             }.items():
+                (repo / name).parent.mkdir(exist_ok=True)
                 (repo / name).write_text(text)
             subprocess.run(["git", "add", "a.md", "d.md", ".gitignore"], cwd=repo, check=True)
             (repo / "d.md").unlink()
             (repo / "b.md").write_text("")
             (repo / "c.env").write_text("")
             tree = tree_of(repo)
-            self.assertEqual(tree.files, {"a.md", ".gitignore", "Makefile", "b.md"})
-            self.assertEqual(tree.targets, {"x"})
+            self.assertEqual(tree.files, {"a.md", ".gitignore", "Makefile", "make/y.mk", "b.md"})
+            self.assertEqual(tree.targets, {"x", "y"})
             self.assertTrue(tree.ignored("c.env"))  # asked of git, while the repo is there
             self.assertFalse(tree.ignored("b.md"))
 

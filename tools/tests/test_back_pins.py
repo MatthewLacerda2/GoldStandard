@@ -48,6 +48,7 @@ class DefaultInterpreter(unittest.TestCase):
         self.root = Path(tempfile.mkdtemp(prefix="back-python-"))
         self.addCleanup(shutil.rmtree, self.root)
         shutil.copy(ROOT / "Makefile", self.root)
+        shutil.copytree(ROOT / "make", self.root / "make")
         (self.root / "backend").mkdir()
 
     def commands(self, *goal: str) -> str:

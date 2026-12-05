@@ -64,6 +64,7 @@ TRIGGERS: dict[str, tuple[str, ...]] = {
         ".github/workflows/**",
         ".github/rulesets/**",
         "Makefile",
+        "make/**",
         # The merge drivers the queue's own rebase runs.
         ".gitattributes",
         "tools/**",

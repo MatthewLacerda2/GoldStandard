@@ -2,7 +2,7 @@
 
 FastAPI + async SQLAlchemy, organized as a strict 4-layer stack. The root
 `CLAUDE.md` is the source of truth; this file is the backend-local view. Gates
-live in the root `Makefile` (`make backend`) and run identically in CI.
+live in `make/backend.mk` (`make backend`) and run identically in CI.
 
 ## Layers (one direction, no shortcuts)
 

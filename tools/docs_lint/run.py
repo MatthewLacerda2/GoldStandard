@@ -39,10 +39,12 @@ def lint(
 ) -> list[Violation]:
     """Every violation among the `tracked` paths; `read` gives a file's text, or
     `None` for one that is tracked but gone from the tree. What exists is
-    `tree`, by default the tracked paths and the Makefile `read` gives."""
+    `tree`, by default the tracked paths and the targets of the Makefiles among
+    them."""
     paths = frozenset(tracked)
     if tree is None:
-        tree = Tree(paths, named_paths.makefile_targets(read("Makefile") or ""))
+        makefiles = (read(path) or "" for path in sorted(paths) if named_paths.is_makefile(path))
+        tree = Tree(paths, named_paths.makefile_targets("\n".join(makefiles)))
     found: list[Violation] = []
     for path in sorted(p for p in paths if is_read(p)):
         text = read(path)
@@ -67,10 +69,11 @@ def tracked_files(root: Path) -> list[str]:
 
 def tree_of(root: Path) -> Tree:
     """What exists under `root`: the files on disk that git tracks or would
-    track, the Makefile's targets, and what git ignores."""
+    track, the targets of the Makefile and the make/ files it includes, and what
+    git ignores."""
     listed = {*_git_files(root), *_git_files(root, "--others", "--exclude-standard")}
-    makefile = root / "Makefile"
-    targets = makefile.read_text(encoding="utf-8") if makefile.is_file() else ""
+    makefiles = sorted(p for p in listed if named_paths.is_makefile(p) and (root / p).is_file())
+    targets = "\n".join((root / p).read_text(encoding="utf-8") for p in makefiles)
 
     @cache
     def ignored(path: str) -> bool:

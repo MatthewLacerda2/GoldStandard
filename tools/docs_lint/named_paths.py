@@ -9,10 +9,11 @@ scanned for what it names, and each name is looked up:
   in the top-level `docs` folder or under `.claude/`, and of every `CLAUDE.md`
   and `README.md`; the comments of `.py`, `.ts`/`.tsx` and `.sh` files, of the
   `.yml` under `.github/`, of the git hooks under `.githooks/` (shell scripts
-  with no extension), and of the `Makefile` (its `#` comments, its `## ` help
-  text among them); and the module, class and function docstrings of `.py`
-  files, where the tools describe themselves. Every other string is skipped: a
-  test's made-up fixture lives in one, so it is never read.
+  with no extension), and of the `Makefile` and the `make/*.mk` it includes
+  (their `#` comments, `## ` help text among them); and the module, class and
+  function docstrings of `.py` files, where the tools describe themselves.
+  Every other string is skipped: a test's made-up fixture lives in one, so it
+  is never read.
 - **What is a path** (`named_in`): a token that starts with one of the `ROOTS`
   and ends in a file extension or a `/`. What wraps it is trimmed, again and
   again until nothing more comes off: Markdown's emphasis and brackets
@@ -34,7 +35,7 @@ scanned for what it names, and each name is looked up:
   `make` is the command and not the verb, and on a line of a code fence that
   starts with `make` (paths in a fence stay unread: a fence holds examples).
   Each target the command names, past its flags and `VAR=value`s, must be a
-  target of the root `Makefile`.
+  target of the root `Makefile` or of a `make/*.mk` it includes.
 
 A path named on purpose though absent from the tree (a file a command creates,
 a path in a project made from this template) is excused where it is named, with
@@ -59,7 +60,7 @@ RULE = "named-path"
 # own. The list is fixed, not read from the tree, so the names into a folder
 # that is deleted still fail.
 ROOTS = frozenset(
-    {"backend", "frontend", "tools", "docs", "docker", ".github", ".claude", ".githooks"}
+    {"backend", "frontend", "tools", "docs", "docker", "make", ".github", ".claude", ".githooks"}
 )
 
 # For a file under each layer, the folders its paths may be written from, and
@@ -104,6 +105,11 @@ def makefile_targets(makefile: str) -> frozenset[str]:
     return frozenset(t for m in _RULE_LINE.finditer(makefile) for t in m.group(1).split())
 
 
+def is_makefile(path: str) -> bool:
+    """Whether `path` is the root `Makefile` or one of the files it includes."""
+    return path == "Makefile" or PurePosixPath(path).full_match("make/*.mk")
+
+
 def reads(path: str) -> bool:
     """Whether this rule reads the file at `path`."""
     at = PurePosixPath(path)
@@ -111,7 +117,7 @@ def reads(path: str) -> bool:
         return at.name in MARKDOWN_NAMES or at.parts[0] == "docs" or ".claude" in at.parts
     if at.suffix in (".yml", ".yaml"):
         return at.parts[0] == ".github"
-    return at.suffix in CODE_SUFFIXES or path == "Makefile" or at.parts[0] == ".githooks"
+    return at.suffix in CODE_SUFFIXES or is_makefile(path) or at.parts[0] == ".githooks"
 
 
 def _texts(doc: Doc) -> list[tuple[int, str]]:
@@ -210,7 +216,7 @@ def _missing(doc: Doc) -> list[tuple[int, str]]:
         if not any(doc.tree.has(reading) for reading in readings)
     ]
     wrong += [
-        (index, f"names `make {target}`, which is not a target in the Makefile")
+        (index, f"names `make {target}`, which is not a target in the Makefile or make/")
         for index, command in _make_texts(doc)
         for target in targets_in(command)
         if target not in doc.tree.targets

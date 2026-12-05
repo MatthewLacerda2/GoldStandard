@@ -96,6 +96,9 @@ class TheSkill(unittest.TestCase):
 class CommandLine(unittest.TestCase):
     def test_it_prints_the_triggers_or_says_none(self) -> None:
         self.assertEqual(review_triggers.main(["Makefile\n"]), "CI and the gates: Makefile")
+        self.assertEqual(
+            review_triggers.main(["make/tools.mk\n"]), "CI and the gates: make/tools.mk"
+        )
         self.assertIn("no trigger", review_triggers.main(["README.md\n"]))
 
 

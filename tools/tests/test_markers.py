@@ -104,6 +104,7 @@ class WhichFiles(unittest.TestCase):
     def test_each_kind_is_read_in_its_syntax(self) -> None:
         expected = {
             "Makefile": "hash",
+            "make/backend.mk": "hash",
             ".githooks/pre-commit": "hash",
             ".github/workflows/ci.yml": "hash",
             "docker/postgres/Dockerfile": "hash",
