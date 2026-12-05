@@ -53,8 +53,8 @@ export interface Unused {
 
 /** The suffix i18next adds to a key for a count (`_one`, `_other`, ...;
  *  `_ordinal_one` with `ordinal: true`): every CLDR category, so it holds for
- *  any language a locale is added in. */
-const PLURAL_SUFFIX = /_(?:ordinal_)?(?:zero|one|two|few|many|other)$/;
+ *  any language a locale is added in. Captures `ordinal_`, then the category. */
+export const PLURAL_SUFFIX = /_(ordinal_)?(zero|one|two|few|many|other)$/;
 /** i18next's default namespace, the only one `src/i18n/index.ts` registers:
  *  `t("translation:a.b")` is `t("a.b")`. */
 const NAMESPACE = "translation:";

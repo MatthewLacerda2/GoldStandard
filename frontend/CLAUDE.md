@@ -79,9 +79,10 @@ ESLint ignores the file.
 nothing imports, an export nothing imports and a dependency nothing uses, then
 again without the tests (`knip --production`), which fails on those only a test
 uses; and `scripts/check-i18n-keys.ts`, which fails on a locale key nothing in
-`src/` reads, and on a key `src/` asks for (`t("a.b")`, an `i18nKey`) that a
-locale lacks (tests don't count either way). Delete what they name, or add the
-missing key to each locale named. An export that stays on purpose says why on
+`src/` reads, on a key `src/` asks for (`t("a.b")`, an `i18nKey`) that a
+locale lacks (tests don't count either way), and on a key one locale has that
+another lacks. Delete what they name, or add the missing key to each locale
+named. An export that stays on purpose says why on
 itself, once, `/** @keep <why> */`; a keep tag spelled any other way, without
 a reason or on an export something imports fails, and so does `@public`,
 `@beta` or `@alias`, which knip always skips. A key or namespace read in a way

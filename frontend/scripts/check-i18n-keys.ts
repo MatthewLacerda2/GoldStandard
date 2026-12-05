@@ -1,16 +1,21 @@
 // The i18n part of the dead-code gate (`bun run deadcode`, run by
-// `make front-deadcode`), both directions between `src/` and
-// `src/i18n/locales/*.json`, each reported even when the other fails:
+// `make front-deadcode`): both directions between `src/` and
+// `src/i18n/locales/*.json`, and between the locales, each reported even when
+// another fails:
 //   1. every locale key is read somewhere in `src/` (`i18n-keys/find.ts` says
 //      what counts as a read). Knip judges files, exports and dependencies; it
 //      never opens the locale JSON;
 //   2. every key `src/` asks for is in every locale (`i18n-keys/ask.ts` says
-//      what counts as an ask). i18next shows a key it cannot find as the key.
+//      what counts as an ask). i18next shows a key it cannot find as the key;
+//   3. every locale carries every key another one does, and every plural form
+//      its language uses (`i18n-keys/parity.ts`): a key one locale lacks is
+//      shown in the fallback language, however the code reaches it.
 // A test file is neither: a key only a test asks for is shown to nobody.
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { asksIn, missingFrom } from "./i18n-keys/ask";
 import { isReader, judge, readsIn } from "./i18n-keys/find";
+import { gapsIn } from "./i18n-keys/parity";
 
 const NAME = "check-i18n-keys";
 const FRONTEND = join(import.meta.dirname, "..");
@@ -73,8 +78,23 @@ function everyAskHad(): boolean {
   return false;
 }
 
-const results = [everyKeyRead(), everyAskHad()];
+function everyLocaleAlike(): boolean {
+  const gaps = gapsIn(locales);
+  for (const { key, locales: lacking } of gaps) {
+    console.error(`${NAME}: ${key} is missing from ${lacking.join(", ")}`);
+  }
+  if (gaps.length === 0) return true;
+  console.error(
+    `\nAdd each missing key, translated, to every locale file named, in ${LOCALES_DIR}:` +
+      " every locale carries every key another one has, and every plural form its own" +
+      " language uses (Intl.PluralRules: en one/other, pt and es one/many/other). A plural" +
+      " group, `key (plural)`, is its forms `key_one`, `key_other`, ...\n",
+  );
+  return false;
+}
+
+const results = [everyKeyRead(), everyAskHad(), everyLocaleAlike()];
 if (results.includes(false)) process.exit(1);
 console.log(
-  `${NAME}: ${locales.length} locales, ${sources.length} source files, every key read and every key asked for there.`,
+  `${NAME}: ${locales.length} locales, ${sources.length} source files, every key read, every key asked for there, and every locale alike.`,
 );

@@ -19,9 +19,9 @@
 // A locale has a key when it holds it as a leaf, as a subtree (any key under
 // it), or as any one plural variant (`items.count_one`); it has a head when
 // one of its keys starts with it. Presence, not correctness: `t` on a subtree
-// renders a placeholder, a plural base asked for without a `count` renders
-// nothing useful, and a locale whose language needs `_many` (pt, es) passes
-// with `_one` and `_other` alone.
+// renders a placeholder, and a plural base asked for without a `count`
+// renders nothing useful. That every locale holds the same keys, each plural
+// group with the forms its language needs, is `parity.ts`'s check.
 //
 // A literal anywhere else is not an ask, unlike in `find.ts`: `"items.form"`
 // in a constant may be a key, a route or nothing. So a key kept in a field and

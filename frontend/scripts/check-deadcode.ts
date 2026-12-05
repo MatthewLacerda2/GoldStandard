@@ -6,8 +6,9 @@
 //   3. the tags knip skips an export for (`deadcode/keep.ts`): only the keep
 //      tag, with a reason, on an export one of those runs would report
 //      without it;
-//   4. the locale keys nothing reads, and the keys the code asks for that a
-//      locale lacks (`check-i18n-keys.ts`).
+//   4. the locale keys nothing reads, the keys the code asks for that a
+//      locale lacks, and the keys one locale has that another lacks
+//      (`check-i18n-keys.ts`).
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
