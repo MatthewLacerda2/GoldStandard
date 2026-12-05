@@ -17,10 +17,13 @@ not count (`COUNTED`), naming the reader, the file and the layer to add it to.
 - **What names a file** (`named`): a string literal, alone, or the run of
   literals that joins onto one path: Python's `ROOT / "frontend" / "x.json"`,
   any call's consecutive literal arguments (`join(ROOT, "tools", "x.py")`,
-  `Path("a", "b")`), and the literal tail of a formatted string
-  (`f"{ROOT}/tools/x.py"`, `` `${ROOT}/tools/x.py` ``). Python is parsed with
-  `ast` and docstrings are skipped; TypeScript and JavaScript are scanned,
-  comments skipped, the way `tools/comments.py` reads them.
+  `Path("a", "b")`), and the literal that follows a value: the tail of a
+  formatted string (`f"{ROOT}/tools/x.py"`, `` `${ROOT}/tools/x.py` ``) or
+  of a `+` (`ROOT + "/tools/x.py"`), its leading `/` joining it to that value.
+  Any other literal starting with `/` is absolute and names no file here.
+  Python is parsed with `ast` and docstrings are skipped; TypeScript and
+  JavaScript are scanned the way `tools/comments.py` reads them, comments and
+  regular expressions skipped (a `/` after a name, a number or `)` divides).
 - **Where it points** (`readings`): the literal read from the reader's own
   folder and from each folder above it, up to the root, so a constant for the
   root or for the layer's folder needs no evaluating. Only tracked files
@@ -58,7 +61,9 @@ RULE = "layer-read"
 # The code each CI job runs, read for the files it names.
 READERS = {
     "backend": ("backend/**/*.py",),
-    "frontend": tuple(f"frontend/**/*.{ext}" for ext in ("ts", "tsx", "js", "mjs")),
+    "frontend": tuple(
+        f"frontend/**/*.{ext}" for ext in ("ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs")
+    ),
     "tools": ("tools/**/*.py",),
 }
 
@@ -110,11 +115,25 @@ def _python(text: str) -> Named:
                 found.append((node.lineno, node.value))
         elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             found.extend(_runs(_divided(node)))
+        elif isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+            found.extend(_tail(node.right) if not _is_str(node.left) else [])
         elif isinstance(node, ast.Call):
             found.extend(_runs(node.args))
-        elif isinstance(node, ast.JoinedStr) and isinstance(node.values[-1], ast.Constant):
-            found.append((node.lineno, str(node.values[-1].value).lstrip("/")))
+        elif isinstance(node, ast.JoinedStr) and len(node.values) > 1:
+            found.extend(_tail(node.values[-1]))
+        elif isinstance(node, ast.JoinedStr) and node.values and _is_str(node.values[0]):
+            found.append((node.lineno, node.values[0].value))  # no placeholder: plain
     return found
+
+
+def _is_str(node: ast.expr) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _tail(node: ast.expr) -> Named:
+    """A literal that follows a value at run time, `ROOT + "/x"` or the end of
+    `f"{ROOT}/x"`: its leading `/` joins it to that value, so it is relative."""
+    return [(node.lineno, node.value.lstrip("/"))] if _is_str(node) else []
 
 
 def _end(text: str, what: str, start: int) -> int:
@@ -123,24 +142,51 @@ def _end(text: str, what: str, start: int) -> int:
     return len(text) if found < 0 else found
 
 
+# What a `/` that starts a regular expression follows; after anything else
+# (a name, a number, `)`) it divides.
+_BEFORE_REGEX = re.compile(
+    r"(?:^|[(,=:\[!&|?{};+\-%~^]|\b(?:return|typeof|case|in|of|void|yield|await|delete|throw))\s*\Z"
+)
+
+# What a literal follows when it is concatenated onto a value.
+_AFTER_PLUS = re.compile(r"\+\s*\Z")
+
+
+def _regex_end(text: str, at: int) -> int:
+    """Where the regular expression starting with the `/` at `at` ends: past
+    its closing `/`, or at its line's end."""
+    end, in_class = at + 1, False
+    while end < len(text) and text[end] != "\n":
+        if text[end] == "\\":
+            end += 1
+        elif text[end] in "[]":
+            in_class = text[end] == "["
+        elif text[end] == "/" and not in_class:
+            return end + 1
+        end += 1
+    return end
+
+
 def _literals(text: str) -> Iterator[tuple[int, int, str]]:
     """Each string literal of a TypeScript or JavaScript file outside its
-    comments, as `(start, end, value)`; a template literal's value is its text
-    after its last `${}`. A quote ends at its line's end, as in
-    `tools/comments.py`, so a quote inside a regular expression costs at most
-    the rest of that line."""
+    comments and regular expressions, as `(start, end, value)`; a template
+    literal's value is its text after its last `${}`, and its `/` joins it to
+    that. A quote ends at its line's end, as in `tools/comments.py`."""
     at = 0
     while at < len(text):
         if text.startswith("//", at):
             at = _end(text, "\n", at)
         elif text.startswith("/*", at):
             at = _end(text, "*/", at + 2) + 2
+        elif text[at] == "/" and _BEFORE_REGEX.search(text, max(0, at - 12), at):
+            at = _regex_end(text, at)
         elif text[at] in "'\"`":
             quote, end = text[at], at + 1
             while end < len(text) and text[end] != quote and (quote == "`" or text[end] != "\n"):
                 end += 2 if text[end] == "\\" else 1
             body = text[at + 1 : end]
-            yield at, end + 1, body.rpartition("}")[2].lstrip("/") if quote == "`" else body
+            joined = quote == "`" and "${" in body
+            yield at, end + 1, body.rpartition("}")[2].lstrip("/") if joined else body
             at = end + 1
         else:
             at += 1
@@ -151,7 +197,10 @@ def _script(text: str) -> Named:
     run: list[tuple[int, int, str]] = []
     for literal in [*_literals(text), None]:
         if literal:
-            found.append((text.count("\n", 0, literal[0]) + 1, literal[2]))
+            value = literal[2]
+            if _AFTER_PLUS.search(text, max(0, literal[0] - 12), literal[0]):
+                value = value.lstrip("/")  # `ROOT + "/x"`: the `/` joins it to ROOT
+            found.append((text.count("\n", 0, literal[0]) + 1, value))
             if run and re.fullmatch(r"\s*,\s*", text[run[-1][1] : literal[0]]):
                 run.append(literal)
                 continue
@@ -227,7 +276,9 @@ def scan(counted: Mapping[str, tuple[str, ...]] = COUNTED) -> list[str]:
     for reader in sorted(filter(layer_of, files)):
         file = ROOT / reader
         if file.is_file():  # a file deleted locally has nothing to read
-            findings += check(reader, file.read_text(encoding="utf-8"), files, counted)
+            findings += check(
+                reader, file.read_text(encoding="utf-8", errors="replace"), files, counted
+            )
     return findings
 
 

@@ -101,6 +101,36 @@ class WhatNamesAFile(unittest.TestCase):
         self.assertLessEqual({"tools/secret.py", "frontend/data.json"}, found)
         self.assertFalse({"README.md", "Makefile"} & found, found)
 
+    def test_a_regular_expression_is_not_read_as_a_comment_or_a_quote(self) -> None:
+        read = 'read(join(ROOT, "tools", "secret.py"));\n'
+        for regex in ('s.replace(/^\\/*/, "");\n', "const q = /['\"]/g;\n"):
+            self.assertIn("tools/secret.py", self.named("frontend/x.ts", regex + read), regex)
+        # A `/` after a name or `)` divides, and a comment after it is still one.
+        self.assertNotIn("Makefile", self.named("frontend/x.ts", 'a = (b) / c /* "Makefile" */;\n'))
+
+    def test_a_literal_after_a_value_is_relative_and_any_other_with_a_slash_absolute(self) -> None:
+        self.assertEqual(
+            found("backend/x.py", 'D = str(ROOT) + "/frontend/data.json"\n'),
+            ["frontend/data.json"],
+        )
+        self.assertEqual(
+            found("frontend/x.ts", 'read(ROOT + "/tools/secret.py");\n'), ["tools/secret.py"]
+        )
+        for text in ('D = f"/README.md"\n', 'D = "/README.md"\n'):
+            self.assertEqual(found("backend/x.py", text), [], text)
+        self.assertEqual(found("frontend/x.ts", "const d = `/tools/secret.py`;\n"), [])
+        self.assertEqual(found("backend/x.py", 'D = f"README.md"\n'), ["README.md"])
+
+    def test_an_empty_f_string_or_a_null_byte_is_not_a_crash(self) -> None:
+        self.assertEqual(found("backend/x.py", 'x = f""\n'), [])
+        (finding,) = check("backend/x.py", "x = 1\0\n", FILES)
+        self.assertIn("could not parse it", finding)
+
+    def test_every_script_extension_of_the_frontend_is_read(self) -> None:
+        text = 'read(join(ROOT, "tools", "secret.py"));\n'
+        for ext in ("ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"):
+            self.assertEqual(found(f"frontend/vite.config.{ext}", text), ["tools/secret.py"], ext)
+
     def test_a_literal_is_read_from_its_folder_and_each_one_above(self) -> None:
         reader = "backend/tests/test_x.py"
         self.assertEqual(
