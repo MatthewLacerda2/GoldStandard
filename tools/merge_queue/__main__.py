@@ -10,7 +10,8 @@ Exit status, the most urgent thing to read about the run:
 - **0** nothing to read: merged, or still in line (the `resume:` line restarts it);
 - **1** something was handed back (`grep 'HANDED BACK'` the output);
 - **3** GitHub, the network or this machine failed: nothing was decided, so run
-  the same command again;
+  the same command again (after a `git pull` when it says `main` changed the
+  queue's own code);
 - **4** another queue holds this clone's lock: nothing was attempted;
 - **5** GitHub or the remote refused the credentials (an expired token, a
   revoked key): renew them, then run it again; retrying would not help.
@@ -133,6 +134,7 @@ def run(opts: argparse.Namespace) -> tuple[int, str]:
         return LOCKED_STATUS, ""
     queue = None
     try:
+        clone.code = repo.Code.loaded()
         hub = github.GitHub(clone.repository())
         clone.fetch([])
         required = checks.required(clone.ruleset())

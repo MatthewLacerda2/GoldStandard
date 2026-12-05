@@ -153,6 +153,34 @@ class Clone(unittest.TestCase):
         self.assertEqual(review_triggers.querying(diff), ["backend/repo.py"])
         self.assertEqual(self.clone.changed(head), ["backend/repo.py"])
 
+    def test_a_main_that_changed_the_queues_code_stops_the_fetch(self) -> None:
+        loaded = self.advance_main("tools/rule.py", "old rule\n")
+        self.clone.code = repo.Code(loaded, ("tools/rule.py",))
+        self.clone.fetch([])
+        self.advance_main("c.txt", "not the queue's\n")
+        self.clone.fetch([])  # `main` moved, but not the queue's code
+        self.advance_main("tools/rule.py", "new rule\n")  # say, the queue merged it
+        with self.assertRaises(talk.MachineDown) as stop:
+            self.clone.fetch([])
+        self.assertIn("`tools/rule.py`", str(stop.exception))
+        self.assertIn("git pull", str(stop.exception))
+
+    def test_a_checkout_ahead_of_main_or_changed_locally_is_not_older(self) -> None:
+        self.advance_main("tools/rule.py", "old rule\n")
+        ahead = self.branch("tweak", "tools/rule.py", "a rule being tried\n")
+        self.clone.code = repo.Code(ahead, ("tools/rule.py",))
+        (self.work / "tools/rule.py").write_text("edited, not committed\n")
+        self.advance_main("c.txt", "x\n")
+        self.clone.fetch([])
+        self.assertEqual((self.work / "tools/rule.py").read_text(), "edited, not committed\n")
+
+    def test_the_loaded_code_is_every_tools_module_and_its_checkouts_commit(self) -> None:
+        code = repo.Code.loaded()
+        self.assertEqual(code.commit, git(repo.CODE_ROOT, "rev-parse", "HEAD"))
+        self.assertIn("tools/merge_queue/repo.py", code.files)
+        self.assertIn("tools/review_triggers.py", code.files)
+        self.assertTrue(all(name.startswith("tools/") for name in code.files))
+
     def test_main_first_parents_and_the_ruleset(self) -> None:
         newest = self.advance_main("c.txt", "x\n")
         self.clone.fetch([])

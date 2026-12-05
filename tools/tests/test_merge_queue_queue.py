@@ -10,7 +10,7 @@ import io
 import unittest
 from unittest import mock
 
-from tools.merge_queue import main_gate
+from tools.merge_queue import main_gate, talk
 from tools.merge_queue.state import Memory
 from tools.tests.queue_world import FakeClone, FakeHub, check_run, long_ago, make_queue
 from tools.tests.queue_world import pull_request as pr
@@ -53,6 +53,20 @@ class Order(Pass):
         self.hub.issues[9] = {"number": 9, "state": "open", "labels": [{"name": "infrastructure"}]}
         self.assertTrue(self.sweep(feat, infra))
         self.assertEqual(self.hub.merges, [2])
+
+    def test_a_watch_takes_no_pass_once_a_fetch_finds_its_code_old(self) -> None:
+        one, two = pr(1, "2026-10-01", labels=["queue"]), pr(2, "2026-10-02", labels=["queue"])
+        self.hub.pulls = {1: one, 2: two}
+        self.hub.green(one, two)
+
+        def fetch(heads) -> None:
+            if self.hub.merges:  # #1 changed the queue's own code
+                raise talk.MachineDown("`main` changed the queue's own code")
+
+        self.clone.fetch = fetch
+        with self.assertRaises(talk.MachineDown):
+            make_queue(self.hub, self.clone, watch=True).watch()
+        self.assertEqual(self.hub.merges, [1])
 
     def test_a_pending_one_is_kept_in_line_not_handed_back(self) -> None:
         one = pr(1)
