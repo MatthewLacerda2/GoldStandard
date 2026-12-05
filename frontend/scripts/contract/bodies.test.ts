@@ -1,8 +1,8 @@
 // @vitest-environment node
-// The bodies the frontend sends against the ones the backend takes: a field
-// one side has and the other lacks, a field sent as a type or a null the
-// backend does not take, a required field the frontend may leave out, and a
-// body only one side has, or one that may go missing.
+// The bodies the frontend sends against the ones the backend takes, each call
+// on its own: a field one side has and the other lacks, a field sent as a
+// type or a null the backend does not take, a required field the frontend
+// may leave out, and a body only one side has, or one that may go missing.
 import { describe, expect, it } from "vitest";
 import { collectOf, ref, takes } from "./fixture-program";
 import type { OpenApi, Schema } from "./openapi";
@@ -24,26 +24,34 @@ const spec = (
   components: { schemas: { RowIn: rowIn } },
 });
 
+const lines = (findings: { kind: string; key: string; detail?: string }[]) =>
+  findings.map((f) => `${f.kind} ${f.key}${f.detail ? `: ${f.detail}` : ""}`);
+
 /** The findings when `send` (a call's options) is posted by
- *  `save(${params})`, with `RowIn` typed so. */
+ *  `save(${params})`, with `RowIn` typed so; `more` adds to the module. */
 const sending = (
   send: string,
   rowIn = "a: string; b?: string | null",
-  { params = "row: RowIn", contract = spec() } = {},
+  { params = "row: RowIn", contract = spec(), more = "" } = {},
 ) =>
-  collectOf(
-    {
-      "src/lib/schemas/rows.ts": `export interface RowIn { ${rowIn} }`,
-      "src/lib/api/rows.ts": `
+  lines(
+    collectOf(
+      {
+        "src/lib/schemas/rows.ts": `export interface RowIn { ${rowIn} }`,
+        "src/lib/api/rows.ts": `
         import { request } from "./client";
         import type { RowIn } from "../schemas/rows";
         const post = <T>(body: T) => ({ method: "POST", body });
         const held = { a: "x", b: null, extra: 1 };
-        export const save = (${params}) => request<void>("/rows", ${send});`,
-    },
-    contract,
-  ).map((f) => `${f.kind} ${f.key}${f.detail ? `: ${f.detail}` : ""}`);
+        export const save = (${params}) => request<void>("/rows", ${send});
+        ${more}`,
+      },
+      contract,
+    ),
+  );
 const POST = `{ method: "POST", body: row }`;
+/** How a finding about `save`'s body is keyed. */
+const SAVE = "lib/api/rows.ts#save body";
 
 describe("a request body", () => {
   it("is green when it mirrors the one the backend takes", () => {
@@ -56,9 +64,18 @@ describe("a request body", () => {
   });
 
   it("is red when one side has a field the other lacks", () => {
-    expect(sending(POST, "a: string")).toEqual(["unsent RowIn.b"]);
+    expect(sending(POST, "a: string")).toEqual([`unsent ${SAVE} RowIn.b`]);
     expect(sending(POST, "a: string; b?: string | null; c: number")).toEqual([
       "phantom lib/schemas/rows.ts#RowIn.c body: not in RowIn",
+    ]);
+  });
+
+  it("is judged call by call: another call sending a field covers none of this one's", () => {
+    // `edit` leaves out `a`, which the backend requires; `save` sending it
+    // says nothing of `edit`, whose request is refused.
+    const more = `export const edit = () => request<void>("/rows", { method: "POST", body: { b: "x" } });`;
+    expect(sending(POST, undefined, { more })).toEqual([
+      "unsent lib/api/rows.ts#edit body RowIn.a: the backend requires it: the request is refused (422)",
     ]);
   });
 
@@ -73,10 +90,10 @@ describe("a request body", () => {
 
   it("is red when a field is sent as another type, or null as never taken", () => {
     expect(sending(POST, "a: number; b?: string | null")).toEqual([
-      "mismatched RowIn.a body: sent as a number, taken as a string",
+      `mismatched ${SAVE} RowIn.a: sent as a number, taken as a string`,
     ]);
     expect(sending(POST, "a: string | null; b?: string | null")).toEqual([
-      "mismatched RowIn.a body: sent as a string or null, taken as a string",
+      `mismatched ${SAVE} RowIn.a: sent as a string or null, taken as a string`,
     ]);
   });
 
@@ -100,8 +117,7 @@ describe("a request body", () => {
   });
 
   it("is red when a field the backend requires may be left out", () => {
-    const leftOut =
-      "mismatched RowIn.a body: may be left out, and the backend requires it";
+    const leftOut = `mismatched ${SAVE} RowIn.a: may be left out, and the backend requires it`;
     expect(sending(POST, "a?: string; b?: string | null")).toEqual([leftOut]);
     expect(sending(POST, "a: string | undefined; b?: string | null")).toEqual([
       leftOut,
@@ -127,10 +143,10 @@ describe("a request body", () => {
           export const show = async () => { const r = await save({}); return [r.a, r.b]; };`,
       },
       both,
-    ).map((f) => `${f.kind} ${f.key}: ${f.detail}`);
-    expect(findings).toEqual([
+    );
+    expect(lines(findings)).toEqual([
+      `mismatched ${SAVE} RowIn.a: sent as a number, taken as a string`,
       "mismatched RowIn.a: read as a number, sent as a string",
-      "mismatched RowIn.a body: sent as a number, taken as a string",
     ]);
   });
 
@@ -149,44 +165,59 @@ describe("a request body", () => {
         spec(),
       )
         .map((f) => `${f.kind} ${f.key}`)
-        .filter((line) => line.endsWith(" body") || line.startsWith("unsent"));
+        .filter((line) => line.includes(" body"));
     expect(outOfSight("/** @backend RowIn */")).toEqual([
-      "mismatched RowIn.a body",
+      "mismatched lib/api/rows.ts#at body RowIn.a",
       "phantom lib/schemas/rows.ts#RowIn.zzz body",
-      "unsent RowIn.b",
+      "unsent lib/api/rows.ts#at body RowIn.b",
     ]);
     expect(outOfSight("")).toEqual(["unpaired lib/api/rows.ts#at body"]);
   });
 
   it("typed as nothing sends no field", () => {
     expect(sending(`{ method: "POST", body: row as unknown }`)).toEqual([
-      "unsent RowIn.a",
-      "unsent RowIn.b",
+      `unsent ${SAVE} RowIn.a: the backend requires it: the request is refused (422)`,
+      `unsent ${SAVE} RowIn.b`,
+    ]);
+  });
+
+  it("is read from each shape a union of options may have", () => {
+    // `{ ...init, method }` with `init` one of two shapes, one carrying no body.
+    const params = `init: { body: RowIn } | { tag: string }`;
+    expect(
+      sending(`{ ...init, method: "POST" }`, "a: number; b?: string | null", {
+        params,
+      }),
+    ).toEqual([
+      `mismatched ${SAVE} POST /rows: may be undefined or null, and the backend requires one`,
+      `mismatched ${SAVE} RowIn.a: sent as a number, taken as a string`,
     ]);
   });
 });
 
 describe("a body only one side has", () => {
-  const post = (operation: object, send: string) =>
-    collectOf(
-      {
-        "src/lib/api/rows.ts": `
+  const post = (operation: object, send: string, method = "POST") =>
+    lines(
+      collectOf(
+        {
+          "src/lib/api/rows.ts": `
           import { request } from "./client";
-          export const save = () => request<void>("/rows", ${send});`,
-      },
-      spec(operation),
-    ).map((f) => `${f.kind} ${f.key}: ${f.detail}`);
+          export const save = () => request<void>("/rows", ${send.replace("POST", method)});`,
+        },
+        spec(operation),
+      ),
+    );
 
   it("is red when the request sends one the backend does not take", () => {
     expect(post({}, `{ method: "POST", body: { a: "x" } }`)).toEqual([
-      "mismatched POST /rows body: sent, and the backend takes no JSON body",
+      `mismatched ${SAVE} POST /rows: sent, and the backend takes no JSON body`,
     ]);
   });
 
   it("is red when the backend requires one the request does not send", () => {
     const required = { requestBody: takes(ref("RowIn")) };
     expect(post(required, `{ method: "POST" }`)).toEqual([
-      "mismatched POST /rows body: not sent, and the backend requires one",
+      `mismatched ${SAVE} POST /rows: not sent, and the backend requires one`,
     ]);
     const optional = { requestBody: takes(ref("RowIn"), false) };
     expect(post(optional, `{ method: "POST" }`)).toEqual([]);
@@ -195,9 +226,31 @@ describe("a body only one side has", () => {
   it("is red when the backend requires one the request may leave undefined", () => {
     const params = "row?: RowIn";
     expect(sending(POST, undefined, { params })).toEqual([
-      "mismatched POST /rows body: may be undefined or null, and the backend requires one",
+      `mismatched ${SAVE} POST /rows: may be undefined or null, and the backend requires one`,
     ]);
     const contract = spec({ requestBody: takes(ref("RowIn"), false) });
     expect(sending(POST, undefined, { params, contract })).toEqual([]);
+  });
+
+  it("names both when a required body may be missing and is mistyped too", () => {
+    expect(
+      sending(`{ method: "POST", body: text }`, undefined, {
+        params: "text: string | undefined",
+      }),
+    ).toEqual([
+      `mismatched ${SAVE} (POST /rows): sent as a scalar, taken as an object`,
+      `mismatched ${SAVE} POST /rows: may be undefined or null, and the backend requires one`,
+    ]);
+  });
+
+  it("says to add the route when the request's own path and method meet none", () => {
+    const [finding] = post(
+      {},
+      `{ method: "POST", body: { a: "x" } }`,
+      "PATCH",
+    ).filter((line) => line.startsWith("unpaired lib/api/rows.ts#save body"));
+    expect(finding).toBe(
+      "unpaired lib/api/rows.ts#save body: no backend operation for PATCH /rows: add the route, or tag the body's type if the path is built out of sight",
+    );
   });
 });

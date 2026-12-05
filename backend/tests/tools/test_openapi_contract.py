@@ -44,7 +44,6 @@ def _spec(**schemas: dict) -> dict:
 def test_shape_keeps_fields_items_members_and_refs_only():
     assert oc.shape(ROW) == {
         "type": "object",
-        "required": ["id"],
         "properties": {
             "id": {"type": "string"},
             "tags": {"type": "array", "items": {"$ref": "#/components/schemas/Tag"}},
@@ -109,7 +108,11 @@ def test_contract_keeps_json_request_bodies_and_the_components_they_reach():
     assert result["paths"]["/rows"]["patch"]["requestBody"] == {
         "content": {"application/json": {"schema": body}},
     }
-    assert result["components"]["schemas"]["RowIn"]["required"] == ["id"]
+    # `required` is kept where a body reaches a schema, and only there.
+    schemas = result["components"]["schemas"]
+    assert schemas["RowIn"]["required"] == ["id"]
+    assert "required" not in schemas["Row"]
+    assert oc.shape(ROW, required=True)["required"] == ["id"]
 
 
 def test_render_is_stable_and_sorted():

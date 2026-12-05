@@ -50,14 +50,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "id",
-          "name",
-          "description",
-          "owner_id",
-          "created_at",
-          "updated_at"
-        ],
         "type": "object"
       },
       "ItemUpdate": {
@@ -109,9 +101,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "access_token"
-        ],
         "type": "object"
       },
       "UserCreate": {
@@ -147,13 +136,6 @@
             "type": "string"
           }
         },
-        "required": [
-          "id",
-          "email",
-          "is_active",
-          "created_at",
-          "updated_at"
-        ],
         "type": "object"
       }
     }

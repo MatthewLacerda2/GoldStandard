@@ -13,8 +13,8 @@
 //               schema modules, tests and mocks are not readers);
 //   undeclared  a field a paired backend answer sends that no frontend type
 //               declares — so nothing reads it either;
-//   unsent      a field a paired request body takes that no frontend body
-//               type declares — so nothing sends it;
+//   unsent      a field a request body takes that the body one call sends
+//               does not declare — refused (422) when it is required;
 //   phantom     a field a frontend type declares that its endpoint never
 //               sends, or never takes (Pydantic drops it unread);
 //   mismatched  a value one side has as another than the other side does: a
@@ -23,18 +23,24 @@
 //               backend requires that the frontend may leave out; a body only
 //               one side has, or one that may go missing where it is required;
 //   unpaired    a request whose answer or body cannot be matched to an
-//               endpoint: the path is built out of sight. Give the type it
+//               endpoint: the path is built out of sight (give the type it
 //               reads the answer as, or the type of the body it sends, a
-//               `/** @backend SchemaName */` tag.
+//               `/** @backend SchemaName */` tag), or no route has its path
+//               and method.
 //
-// A finding about a request body ends in ` body` (`mismatched ItemCreate.name
-// body`), so a model used both ways keeps its two verdicts apart.
+// Answers are pooled: one reader of a field anywhere is enough. Bodies are
+// not: each call's body is judged on its own, and a finding about it names
+// the call (`unsent lib/api/items.ts#createItem body ItemCreate.name`); a
+// phantom a body sends ends in ` body`. So a model used both ways keeps its
+// two verdicts apart.
 //
 // So it compares field names, what each value is (a list, an object, a
-// string, a number, a boolean) and whether it can be null, nesting included:
-// an answer's type must say what the backend sends, and a body may send less
-// than the backend takes, never more; and whether a body, or a body field,
-// the backend requires may be left out.
+// string, a number, a boolean) and whether it can be null, nesting included.
+// An answer's scalars and null must be the ones the backend sends; a body's
+// need only be among the ones it takes (`b: null` where a string or null is
+// taken). Lists and objects, either way, only need a kind in common: a
+// `Row | Row[]` against a list passes. And it asks whether a body, or a body
+// field, the backend requires may be left out.
 // An endpoint no request calls is not looked at. How a read is told from a
 // declaration or a write, and how a read through a parameter of another type
 // counts, is in `contract/analyze.ts`; how a request is matched to its
@@ -127,14 +133,14 @@ if (problems > 0) {
   console.error(
     "\nThe frontend's types and the backend's answers and request bodies must agree, and a field nobody reads is" +
       " not sent: declare and read it, or remove it from the backend's response model (then" +
-      " `make openapi`) and from the frontend's type. A field a request body takes that the frontend never sends:" +
-      " declare it in the type of the body the request sends, or remove it from the backend's request model (then `make openapi`)." +
+      " `make openapi`) and from the frontend's type. A field a request body takes that a call's body lacks (unsent):" +
+      " send the body as the type that mirrors the backend's request model (`lib/schemas/`), or remove the field from that model (then `make openapi`)." +
       " A mismatched value (a list read as one object, a number read as a string, a null the type does not allow, a" +
       " required body field the type marks optional) is fixed in the frontend's type, which mirrors the backend's model," +
       " or in the request; when the backend is the side that is wrong, fix its model and run `make openapi`. A field read in a way the analysis cannot" +
       " see (a string accessor, Object.entries, a whole-row export) goes in ALLOWED" +
-      " (scripts/contract/config.ts) with the reason. A request it cannot pair takes a" +
-      " `/** @backend SchemaName */` tag on the type it reads the answer as, or on the type of the body it sends.",
+      " (scripts/contract/config.ts) with the reason. A request whose path is built out of sight takes a" +
+      " `/** @backend SchemaName */` tag on the type it reads the answer as, or on the type of the body it sends; one whose path and method no route has needs the route.",
   );
   process.exit(1);
 }

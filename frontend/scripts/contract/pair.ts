@@ -20,6 +20,8 @@ export interface Pairing {
   /** Where a frontend type and the backend disagree on a value (the field,
    *  `ItemRead.tags`, or the operation, `GET /api/v1/items`) -> how. */
   mismatched: Map<string, string>;
+  /** The `Schema.field`s a request body must carry. */
+  required: Set<string>;
 }
 
 /** Which way a value goes: an answer the backend sends and the frontend
@@ -32,7 +34,12 @@ interface Member {
 }
 
 export function createPairing(): Pairing {
-  return { declared: new Map(), phantom: new Map(), mismatched: new Map() };
+  return {
+    declared: new Map(),
+    phantom: new Map(),
+    mismatched: new Map(),
+    required: new Set(),
+  };
 }
 
 export function pair(
@@ -137,9 +144,11 @@ export function pair(
         // A body that may leave out a field the backend requires is refused
         // (422). An answer's `required` is not compared: FastAPI writes every
         // field of a response model, defaults included, whatever it says.
+        const required = !!m.schema.required?.includes(field);
+        if (required) into.required.add(fieldKey);
         const leftOut =
           direction === "body" &&
-          m.schema.required?.includes(field) &&
+          required &&
           props?.some((prop) => mayBeLeftOut(checker, prop));
         if (leftOut && !into.mismatched.has(fieldKey))
           into.mismatched.set(
@@ -190,6 +199,8 @@ export function discard(
       else if (!properties && typeof values === "object")
         visit(values, `${owner}{}`);
       for (const field of Object.keys(properties ?? {})) {
+        if (m.schema.required?.includes(field))
+          into.required.add(`${owner}.${field}`);
         into.declared.set(
           `${owner}.${field}`,
           into.declared.get(`${owner}.${field}`) ?? false,

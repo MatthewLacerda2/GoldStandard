@@ -24,11 +24,14 @@ export interface Request {
   body: SentBody | undefined;
 }
 
-export interface SentBody {
-  /** Its type, without `undefined` and `null`. */
-  type: ts.Type;
-  /** Whether it may be `undefined` or `null`: the client then sends no body,
-   *  or `null`, which a backend that requires one refuses. */
+interface SentBody {
+  /** Its types without `undefined` and `null`: one, or one per member of a
+   *  union of options that carry one (`{ ...init, method }`, `init` one of
+   *  several shapes). */
+  types: ts.Type[];
+  /** Whether it may be `undefined` or `null`, or an option shape may carry
+   *  none: the client then sends no body, or `null`, which a backend that
+   *  requires one refuses. */
   mayBeMissing: boolean;
 }
 
@@ -74,24 +77,33 @@ export function findRequests(
   return requests;
 }
 
-// The `body` an init carries.
+// The `body` an init carries, read from each shape it may have.
 function bodyOf(
   checker: ts.TypeChecker,
   init: ts.Expression,
 ): SentBody | undefined {
-  const prop = checker.getTypeAtLocation(init).getProperty("body");
-  if (!prop) return undefined;
-  const declared = checker.getTypeOfSymbolAtLocation(prop, init);
-  const type = checker.getNonNullableType(declared);
-  if (type.flags & ts.TypeFlags.Never) return undefined;
   const nothing =
     ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Null;
-  const mayBeMissing =
-    !!(prop.flags & ts.SymbolFlags.Optional) ||
-    (declared.isUnion() ? declared.types : [declared]).some(
-      (t) => !!(t.flags & nothing),
-    );
-  return { type, mayBeMissing };
+  const members = (t: ts.Type) => (t.isUnion() ? t.types : [t]);
+  const types: ts.Type[] = [];
+  let mayBeMissing = false;
+  for (const shape of members(checker.getTypeAtLocation(init))) {
+    const prop = shape.getProperty("body");
+    if (!prop) {
+      mayBeMissing = true;
+      continue;
+    }
+    const declared = checker.getTypeOfSymbolAtLocation(prop, init);
+    if (
+      prop.flags & ts.SymbolFlags.Optional ||
+      members(declared).some((t) => t.flags & nothing)
+    )
+      mayBeMissing = true;
+    const type = checker.getNonNullableType(declared);
+    if (!(type.flags & ts.TypeFlags.Never) && !types.includes(type))
+      types.push(type);
+  }
+  return types.length > 0 ? { types, mayBeMissing } : undefined;
 }
 
 // Whether a call is of one of the client's fetchers, however it was imported.
