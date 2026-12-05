@@ -28,6 +28,11 @@ Run on a branch it names the triggers and the effort the review runs at
 
     python3.14 -m tools.review_triggers          # the commits of `HEAD`
     python3.14 -m tools.review_triggers <head>   # any commit, e.g. `FETCH_HEAD`
+
+For paths not written yet (an issue's plan), it answers by path alone, with no
+level:
+
+    python3.14 -m tools.review_triggers --paths <path>...
 """
 
 from __future__ import annotations
@@ -221,11 +226,14 @@ UPSTREAM = "origin/main"
 BACKEND_CODE = (":(top)backend", ":(top,exclude)backend/tests")
 
 
+NO_TRIGGER = "no trigger: the review is not required, unless a `refactor` label asks for it."
+
+
 def report(paths: list[str], added: int, removed: int, queries: list[str], gates: list[str]) -> str:
     """The triggers hit, one per line, then the level; or that there is none."""
     found = hits(paths, added, (), queries, gates)
     if not found:
-        return "no trigger: the review is not required."
+        return NO_TRIGGER
     return "\n".join([*found, f"level: {level(found, paths, added + removed)}"])
 
 
@@ -264,5 +272,11 @@ def main(head: str = "HEAD", cwd: str = ".") -> str:
     return report(paths, added, removed, queries, gates)
 
 
+def planned(paths: list[str]) -> str:
+    """The triggers paths not yet written would hit, by path alone."""
+    return "\n".join(hits(paths)) or NO_TRIGGER
+
+
 if __name__ == "__main__":
-    print(main(*sys.argv[1:2]))
+    asked = sys.argv[1:]
+    print(planned(asked[1:]) if asked[:1] == ["--paths"] else main(*asked[:1]))

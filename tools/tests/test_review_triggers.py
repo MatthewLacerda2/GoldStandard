@@ -96,6 +96,14 @@ class TheSkill(unittest.TestCase):
     def test_the_skill_points_here(self) -> None:
         self.assertIn("tools/review_triggers.py", SKILL.read_text())
 
+    def test_no_agent_doc_pipes_into_it(self) -> None:
+        # It reads git or `--paths`, never stdin: a piped command is answered
+        # about something else.
+        claude = SKILL.parents[2]
+        for doc in sorted([*claude.glob("skills/*/*.md"), *claude.glob("agents/*.md")]):
+            flat = " ".join(doc.read_text(encoding="utf-8").split())
+            self.assertNotIn("| python3.14 -m tools.review_triggers", flat, doc)
+
 
 class Level(unittest.TestCase):
     def level(self, changed: int, *paths: str) -> str:
@@ -134,6 +142,13 @@ class Report(unittest.TestCase):
 
     def test_the_lines_added_and_removed_both_count(self) -> None:
         self.assertTrue(review_triggers.report(["Makefile"], 300, 150, [], []).endswith("high"))
+
+    def test_planned_paths_are_judged_by_path_alone(self) -> None:
+        self.assertEqual(
+            review_triggers.planned(["backend/repositories/item.py"]),
+            "database access: backend/repositories/item.py",
+        )
+        self.assertIn("no trigger", review_triggers.planned(["README.md"]))
 
     def test_a_large_change_is_a_refactor(self) -> None:
         self.assertIn("refactor: 1001", review_triggers.report(["README.md"], 1001, 0, [], []))

@@ -48,9 +48,10 @@ Before the merge, when the PR hits any **trigger**:
 The paths each trigger covers are listed once, in `tools/review_triggers.py`:
 the merge queue reads it to hold a triggered PR until its review record exists,
 and `make tools` fails while a path named above is missing from it. Ask it about
-the branch checked out with `python3.14 -m tools.review_triggers` (another
-commit: add it, as in `git fetch origin pull/<n>/head` then `FETCH_HEAD`): it
-names the triggers hit and the review's level.
+the branch checked out with `python3.14 -m tools.review_triggers`, after a
+`git fetch origin main` (another commit: add it, as in `git fetch origin
+pull/<n>/head` then `FETCH_HEAD`): it names the triggers hit and the review's
+level.
 
 And **on demand**: whenever the user asks for a PR to be reviewed, open or
 already merged (*Catching up on a merged PR*, below).
@@ -66,8 +67,10 @@ already merged (*Catching up on a merged PR*, below).
   still has a shell, so the last two are its instructions, not a lock.
 - **Its description names the PR** (`Independent review of PR #<n>`), so
   `make claude-usage` can tie the review's tokens to it.
-- **Its level is the trigger tool's** (`level:` in its answer): pass it as the
-  `Agent` tool's `effort` and as the `code-review` level in the prompt. The
+- **Its level is the trigger tool's** (`level:` in its answer), and `high`
+  when it names none (no trigger hit, or a merged PR, which it cannot judge):
+  pass it as the `Agent` tool's `effort` and as the `code-review` level in the
+  prompt. The
   model stays Opus (the agent's definition): this read is the only one the
   code gets.
 - **The prompt carries only what an outsider would get:** the PR number, the
