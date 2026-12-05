@@ -21,14 +21,20 @@
 //               list read as one object, a number read as a string, a string
 //               that may be sent as null read as never null; a body field the
 //               backend requires that the frontend may leave out; a body only
-//               one side has;
-//   unpaired    a request whose answer cannot be matched to an endpoint: the
-//               path is built out of sight. Give the type it reads the
-//               answer as a `/** @backend SchemaName */` tag.
+//               one side has, or one that may go missing where it is required;
+//   unpaired    a request whose answer or body cannot be matched to an
+//               endpoint: the path is built out of sight. Give the type it
+//               reads the answer as, or the type of the body it sends, a
+//               `/** @backend SchemaName */` tag.
+//
+// A finding about a request body ends in ` body` (`mismatched ItemCreate.name
+// body`), so a model used both ways keeps its two verdicts apart.
 //
 // So it compares field names, what each value is (a list, an object, a
-// string, a number, a boolean) and whether it can be null, nesting included,
-// both ways; and whether a body field the backend requires may be left out.
+// string, a number, a boolean) and whether it can be null, nesting included:
+// an answer's type must say what the backend sends, and a body may send less
+// than the backend takes, never more; and whether a body, or a body field,
+// the backend requires may be left out.
 // An endpoint no request calls is not looked at. How a read is told from a
 // declaration or a write, and how a read through a parameter of another type
 // counts, is in `contract/analyze.ts`; how a request is matched to its
@@ -128,7 +134,7 @@ if (problems > 0) {
       " or in the request; when the backend is the side that is wrong, fix its model and run `make openapi`. A field read in a way the analysis cannot" +
       " see (a string accessor, Object.entries, a whole-row export) goes in ALLOWED" +
       " (scripts/contract/config.ts) with the reason. A request it cannot pair takes a" +
-      " `/** @backend SchemaName */` tag on the type it reads the answer as.",
+      " `/** @backend SchemaName */` tag on the type it reads the answer as, or on the type of the body it sends.",
   );
   process.exit(1);
 }

@@ -18,10 +18,18 @@ export interface Request {
   methods: string[];
   /** What the answer is read as (`T`, awaited). */
   type: ts.Type;
-  /** What the JSON body it sends is typed as: the `body` of its options, as
-   *  the code types them (a constant, a helper's answer, a spread); none when
-   *  their type has no `body`, or one that is only `undefined`. */
-  body: ts.Type | undefined;
+  /** The JSON body it sends: the `body` of its options, as the code types
+   *  them (a constant, a helper's answer, a spread); none when their type has
+   *  no `body`, or one that is only `undefined`. */
+  body: SentBody | undefined;
+}
+
+export interface SentBody {
+  /** Its type, without `undefined` and `null`. */
+  type: ts.Type;
+  /** Whether it may be `undefined` or `null`: the client then sends no body,
+   *  or `null`, which a backend that requires one refuses. */
+  mayBeMissing: boolean;
 }
 
 /** The API client: its module's file name, and the functions there that fetch. */
@@ -66,17 +74,24 @@ export function findRequests(
   return requests;
 }
 
-// The type of the `body` an init carries, without `undefined` and `null`.
+// The `body` an init carries.
 function bodyOf(
   checker: ts.TypeChecker,
   init: ts.Expression,
-): ts.Type | undefined {
+): SentBody | undefined {
   const prop = checker.getTypeAtLocation(init).getProperty("body");
   if (!prop) return undefined;
-  const type = checker.getNonNullableType(
-    checker.getTypeOfSymbolAtLocation(prop, init),
-  );
-  return type.flags & ts.TypeFlags.Never ? undefined : type;
+  const declared = checker.getTypeOfSymbolAtLocation(prop, init);
+  const type = checker.getNonNullableType(declared);
+  if (type.flags & ts.TypeFlags.Never) return undefined;
+  const nothing =
+    ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Null;
+  const mayBeMissing =
+    !!(prop.flags & ts.SymbolFlags.Optional) ||
+    (declared.isUnion() ? declared.types : [declared]).some(
+      (t) => !!(t.flags & nothing),
+    );
+  return { type, mayBeMissing };
 }
 
 // Whether a call is of one of the client's fetchers, however it was imported.

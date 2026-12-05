@@ -12,10 +12,10 @@ to its shape (``SHAPE``: its fields and which are required, types, items,
 members and references). A description, a title, an example or a parameter is
 not in it, so changing one leaves the file alone.
 
-``make back-build`` runs ``--check``: an answer whose shape changed without
-the contract being regenerated fails the build, naming the command that
-fixes it. Keys are sorted and two-space indented, so the same app always
-writes the same bytes and a diff reads field by field.
+``make back-build`` runs ``--check``: an answer or a JSON request body whose
+shape changed without the contract being regenerated fails the build, naming
+the command that fixes it. Keys are sorted and two-space indented, so the same
+app always writes the same bytes and a diff reads field by field.
 
 Usage (from ``backend/``)::
 

@@ -67,7 +67,7 @@ export function pair(
     const ours = tsValues(checker, t);
     const theirs = schemaValues(components, s);
     const kinds = kindsDiffer(ours, theirs, sides);
-    const differ = kinds ?? scalarsDiffer(ours, theirs, sides);
+    const differ = kinds ?? scalarsDiffer(ours, theirs, direction);
     if (differ) into.mismatched.set(at, differ);
     if (kinds) return;
     const owners = members.map((m) => m.name ?? at);
@@ -278,18 +278,25 @@ function kindsDiffer(
 
 // How the two sides differ in their scalars and null: a field read as a
 // number that is sent as a string, or read as a string that may be sent as
-// null. The types mirror the backend's models, so they must say the same
-// thing, not merely overlap.
+// null. An answer's type mirrors the backend's model, so the two must say the
+// same thing, not merely overlap. A body may be narrower than what the
+// backend takes (`b: null` where it takes a string or null; a number where a
+// decimal takes a number or a string): the backend accepts it all the same.
 function scalarsDiffer(
   ours: Set<Value> | undefined,
   theirs: Set<Value> | undefined,
-  [frontend, backend]: readonly [string, string],
+  direction: Direction,
 ): string | undefined {
   if (!ours || !theirs) return undefined;
+  const [frontend, backend] = SIDES[direction];
   const order = Object.keys(VALUES) as Value[];
   const scalars = (set: Set<Value>) =>
-    order.filter((v) => set.has(v) && SCALAR_OR_NULL.has(v)).join();
-  if (scalars(ours) === scalars(theirs)) return undefined;
+    order.filter((v) => set.has(v) && SCALAR_OR_NULL.has(v));
+  const fits =
+    direction === "body"
+      ? scalars(ours).every((v) => theirs.has(v))
+      : scalars(ours).join() === scalars(theirs).join();
+  if (fits) return undefined;
   const names = (set: Set<Value>) =>
     order
       .filter((v) => set.has(v))

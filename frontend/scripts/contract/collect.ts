@@ -13,7 +13,12 @@ import {
   type Schema,
 } from "./openapi";
 import { createPairing, discard, pair, type Pairing } from "./pair";
-import { findRequests, type Client, type Request } from "./requests";
+import {
+  findRequests,
+  type Client,
+  type Request,
+  type SentBody,
+} from "./requests";
 import { elementOf, rootsOf } from "./types";
 
 export type FindingKind =
@@ -23,9 +28,11 @@ export interface Finding {
   kind: FindingKind;
   /** `unread`, `phantom`: the frontend field, `lib/schemas/items.ts#Item.name`;
    *  `undeclared`, `unsent`: the backend schema's, `ItemRead.name`;
-   *  `mismatched`: the backend's value (`ItemRead.tags`, the operation
-   *  `GET /api/v1/items`, or its body `POST /api/v1/items body`);
-   *  `unpaired`: the call site, `lib/api/items.ts#listItems`. */
+   *  `mismatched`: the backend's value (`ItemRead.tags`, or the operation
+   *  `GET /api/v1/items`); `unpaired`: the call site,
+   *  `lib/api/items.ts#listItems`. A `phantom`, `mismatched` or `unpaired`
+   *  about a request body ends in ` body` (`ItemCreate.name body`,
+   *  `POST /api/v1/items body`), so a model used both ways keeps two lines. */
   key: string;
   /** `file:line` of the declaration, when there is one. */
   where?: string;
@@ -117,6 +124,31 @@ export function collect(
     for (const operation of operations)
       pairBody(checker, spec, request.body, operation, bodies);
     if (request.body && operations.some((o) => o.body)) pairedBodies++;
+    // A body whose operation is out of sight pairs through its own tag.
+    const tagged = operations.length === 0 && request.body;
+    if (tagged && !readsNothing(checker, tagged.type)) {
+      const marked = markedSchema(checker, tagged.type);
+      if (marked && marked.name in (spec.components?.schemas ?? {})) {
+        pair(
+          checker,
+          spec,
+          tagged.type,
+          marked.schema,
+          "@backend",
+          bodies,
+          "body",
+        );
+        pairedBodies++;
+      } else {
+        findings.push({
+          kind: "unpaired",
+          key: `${request.site} body`,
+          detail: marked
+            ? `@backend names ${marked.name}, which the contract does not have`
+            : `${unpairedBecause(request, [], options.client.prefix)}: give the type of the body it sends a \`/** @backend SchemaName */\` tag`,
+        });
+      }
+    }
     const derived = operations.flatMap((o) =>
       o.schema
         ? [{ schema: o.schema, label: `${o.method.toUpperCase()} ${o.path}` }]
@@ -199,12 +231,19 @@ export function collect(
   };
   roots.forEach(walk);
 
-  const phantoms = [...pairing.phantom, ...bodies.phantom].flatMap(
-    ([symbol, schemas]) => {
-      const field = analysis.fieldOf(symbol);
-      return field ? [{ field, schemas }] : [];
-    },
-  );
+  const phantomsOf = (
+    found: Pairing["phantom"],
+    fieldOf: (symbol: ts.Symbol) => Field | undefined,
+    suffix: string,
+  ) =>
+    [...found].flatMap(([symbol, schemas]) => {
+      const field = fieldOf(symbol);
+      return field ? [{ field, schemas, key: field.key + suffix }] : [];
+    });
+  const phantoms = [
+    ...phantomsOf(pairing.phantom, analysis.fieldOf, ""),
+    ...phantomsOf(bodies.phantom, analysis.sentFieldOf, " body"),
+  ];
   const where = (field: Field) => `${rel(field.file)}:${field.line}`;
   for (const { field, read, whole } of declared.values()) {
     if (read) continue;
@@ -222,13 +261,16 @@ export function collect(
   for (const [key, isDeclared] of bodies.declared) {
     if (!isDeclared) findings.push({ kind: "unsent", key });
   }
-  for (const [key, detail] of [...pairing.mismatched, ...bodies.mismatched]) {
+  for (const [key, detail] of pairing.mismatched) {
     findings.push({ kind: "mismatched", key, detail });
   }
-  for (const { field, schemas } of phantoms) {
+  for (const [key, detail] of bodies.mismatched) {
+    findings.push({ kind: "mismatched", key: `${key} body`, detail });
+  }
+  for (const { field, schemas, key } of phantoms) {
     findings.push({
       kind: "phantom",
-      key: field.key,
+      key,
       where: where(field),
       detail: `not in ${[...schemas].sort().join(", ")}`,
     });
@@ -245,27 +287,30 @@ export function collect(
 }
 
 // The body a request sends against the one its operation takes: field by
-// field when both have one, and a body only one side has is a mismatch. A
-// body typed as nothing sends no field the gate can see.
+// field when both have one, and a body only one side has, or one that may go
+// missing where the backend requires it, is a mismatch. A body typed as
+// nothing sends no field the gate can see.
 function pairBody(
   checker: ts.TypeChecker,
   spec: OpenApi,
-  body: ts.Type | undefined,
+  body: SentBody | undefined,
   operation: MatchedOperation,
   into: Pairing,
 ): void {
-  const label = `${operation.method.toUpperCase()} ${operation.path} body`;
+  const label = `${operation.method.toUpperCase()} ${operation.path}`;
   if (!operation.body) {
-    if (body && !readsNothing(checker, body))
+    if (body && !readsNothing(checker, body.type))
       into.mismatched.set(label, "sent, and the backend takes no JSON body");
-  } else if (!body) {
-    if (operation.bodyRequired)
-      into.mismatched.set(label, "not sent, and the backend requires one");
-  } else if (readsNothing(checker, body)) {
-    discard(spec, operation.body, label, into);
-  } else {
-    pair(checker, spec, body, operation.body, label, into, "body");
+    return;
   }
+  if (operation.bodyRequired && (!body || body.mayBeMissing)) {
+    const how = body ? "may be undefined or null" : "not sent";
+    into.mismatched.set(label, `${how}, and the backend requires one`);
+  }
+  if (!body) return;
+  if (readsNothing(checker, body.type))
+    discard(spec, operation.body, label, into);
+  else pair(checker, spec, body.type, operation.body, label, into, "body");
 }
 
 // Why a request found no schema to pair with.

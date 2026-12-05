@@ -51,6 +51,10 @@ export interface Analysis {
   isRead: (symbol: ts.Symbol) => boolean;
   /** The field a property symbol was declared as, `undefined` outside the project. */
   fieldOf: (symbol: ts.Symbol) => Field | undefined;
+  /** The same for a field of a body the frontend sends, which may also be a
+   *  property written in an object literal (`body: { name }`): a body is
+   *  built, not only declared. */
+  sentFieldOf: (symbol: ts.Symbol) => Field | undefined;
   /** Where an object carrying the field is handed over whole — to
    *  `Object.entries`, `JSON.stringify`, a `for…in`, a spread nothing types —
    *  which may read it by a name no code spells: the hint an unread field's
@@ -425,6 +429,7 @@ export function analyze(
   return {
     isRead: (symbol) => roots(symbol).some((r) => read.has(r)),
     fieldOf,
+    sentFieldOf: (symbol) => describe(symbol, options, true) ?? undefined,
     wholeUseOf: (symbol) =>
       roots(symbol).flatMap((r) => wholeUses.get(r) ?? [])[0],
   };
@@ -446,9 +451,18 @@ function close(
   }
 }
 
-function describe(symbol: ts.Symbol, options: AnalyzeOptions): Field | null {
+function describe(
+  symbol: ts.Symbol,
+  options: AnalyzeOptions,
+  /** Whether a property an object literal writes counts as a field. */
+  literal = false,
+): Field | null {
   const decl = symbol.declarations?.[0];
-  if (!decl || !ts.isPropertySignature(decl)) return null;
+  const written =
+    literal &&
+    !!decl &&
+    (ts.isPropertyAssignment(decl) || ts.isShorthandPropertyAssignment(decl));
+  if (!decl || !(ts.isPropertySignature(decl) || written)) return null;
   const sf = decl.getSourceFile();
   if (!options.isProjectFile(sf.fileName)) return null;
   // `file#Type.outer.field`, the file always in front so a type of the same
