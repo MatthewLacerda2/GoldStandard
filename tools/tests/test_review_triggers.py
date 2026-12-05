@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools import review_triggers
 from tools.ci_paths import counts
@@ -119,36 +123,73 @@ class Level(unittest.TestCase):
         self.assertEqual(self.level(5, "frontend/src/lib/api/client.ts"), "high")
 
 
-def diff(path: str, added: int = 1, line: str = "x = 1") -> str:
-    """A `git diff -U0` of one file with `added` copies of `line` added."""
-    head = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1 @@\n"
-    return head + f"+{line}\n" * added
+class Report(unittest.TestCase):
+    def test_it_prints_the_triggers_and_level_or_says_none(self) -> None:
+        self.assertEqual(
+            review_triggers.report(["Makefile"], 1, 0, [], []),
+            "CI and the gates: Makefile\nlevel: medium",
+        )
+        self.assertIn("no trigger", review_triggers.report(["README.md"], 1, 0, [], []))
+        self.assertIn("no trigger", review_triggers.report([], 0, 0, [], []))
+
+    def test_the_lines_added_and_removed_both_count(self) -> None:
+        self.assertTrue(review_triggers.report(["Makefile"], 300, 150, [], []).endswith("high"))
+
+    def test_a_large_change_is_a_refactor(self) -> None:
+        self.assertIn("refactor: 1001", review_triggers.report(["README.md"], 1001, 0, [], []))
+
+
+def git(cwd: Path, *args: str) -> None:
+    who = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    subprocess.run(["git", *who, *args], cwd=cwd, capture_output=True, check=True)
 
 
 class CommandLine(unittest.TestCase):
-    def test_it_prints_the_triggers_and_level_or_says_none(self) -> None:
-        self.assertEqual(
-            review_triggers.main(diff("Makefile")), "CI and the gates: Makefile\nlevel: medium"
-        )
-        self.assertIn("no trigger", review_triggers.main(diff("README.md")))
-        self.assertIn("no trigger", review_triggers.main(""))
+    """`main` on a scratch repository: it gathers what the merge queue gathers."""
 
-    def test_it_counts_the_changed_lines(self) -> None:
-        self.assertTrue(review_triggers.main(diff("Makefile", 450)).endswith("level: high"))
+    def setUp(self) -> None:
+        hermetic = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.enterContext(mock.patch.dict(os.environ, hermetic))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        git(self.root, "init", "-q", "-b", "main")
+        self.write("frontend/package.json", '{"scripts": {"lint": "eslint"}, "version": "1"}')
+        self.write("frontend/src/lib/schemas/item.ts", "export {};\n")
+        self.commit("base")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def write(self, path: str, text: str) -> None:
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+
+    def commit(self, message: str) -> None:
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", message)
+
+    def main(self) -> str:
+        return review_triggers.main(cwd=str(self.root))
 
     def test_a_query_outside_the_repositories_makes_it_high(self) -> None:
-        change = diff("Makefile") + diff("backend/services/item.py", line="session.execute(q)")
-        answer = review_triggers.main(change)
-        self.assertIn("database access: backend/services/item.py", answer)
-        self.assertTrue(answer.endswith("level: high"))
+        self.write("backend/services/item.py", "rows = session.execute(q)\n")
+        self.write("backend/tests/test_item.py", "session.execute(q)\n")
+        self.commit("query")
+        self.assertEqual(self.main(), "database access: backend/services/item.py\nlevel: high")
 
-    def test_a_large_change_is_a_refactor(self) -> None:
-        self.assertIn("refactor: 1001 lines", review_triggers.main(diff("README.md", 1001)))
+    def test_a_gate_key_of_package_json_is_frontend_gate_code(self) -> None:
+        self.write("frontend/src/lib/schemas/item.ts", "export {};\n" * 500)
+        self.write("frontend/package.json", '{"scripts": {"lint": "true"}, "version": "1"}')
+        self.commit("lint off")
+        self.assertIn("CI and the gates: frontend/package.json", self.main())
+        self.assertTrue(self.main().endswith("level: high"))
 
-    def test_it_refuses_what_is_not_a_diff(self) -> None:
-        with self.assertRaises(SystemExit) as refused:
-            review_triggers.main("Makefile\n")
-        self.assertIn("not a diff", str(refused.exception))
+    def test_another_key_of_package_json_is_not(self) -> None:
+        self.write("frontend/package.json", '{"scripts": {"lint": "eslint"}, "version": "2"}')
+        self.commit("bump")
+        self.assertIn("no trigger", self.main())
+
+    def test_it_says_when_git_cannot_answer(self) -> None:
+        with self.assertRaises(SystemExit) as failed:
+            review_triggers.main("no-such-commit", cwd=str(self.root))
+        self.assertIn("review-triggers: git", str(failed.exception))
 
 
 class AuthIsMutated(unittest.TestCase):

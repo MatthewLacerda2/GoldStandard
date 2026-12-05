@@ -27,23 +27,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from tools.merge_queue import github, order, talk
+from tools.review_triggers import PLAIN_DIFF
 
 BASE = "main"
 UPSTREAM = f"origin/{BASE}"
 RULESET = ".github/rulesets/main.json"
 NODE_MODULES = "frontend/node_modules"
-# A diff the queue parses is git's own, whatever this machine's config says:
-# no external or text-converting diff, no colour, no renames, and the `a/` and
-# `b/` prefixes `review_triggers.querying` reads (`diff.noprefix` and
-# `diff.mnemonicPrefix` would change them).
-PLAIN_DIFF = (
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-color",
-    "--no-renames",
-    "--src-prefix=a/",
-    "--dst-prefix=b/",
-)
 # How far back `main`'s first parents are read for its red streak.
 MAIN_DEPTH = 20
 # The checkout this process's `tools` package was imported from.

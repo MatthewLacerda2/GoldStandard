@@ -22,17 +22,19 @@ a way [`QUERY`] does not name, a gate that starts reading a file not listed
 here) is still the orchestrator's to catch reading the diff: this is the floor
 under that judgement, not the whole of it.
 
-It also names the effort the review runs at ([`level`]). Pipe it the diff
-itself, so it sees the lines and the queries as the queue does:
+Run on a branch it names the triggers and the effort the review runs at
+([`level`]), asking git what the queue asks, so the two agree. Only a
+`refactor` label is the queue's alone to know:
 
-    git -c core.quotePath=false diff -U0 --no-renames origin/main...HEAD \\
-        | python3.14 -m tools.review_triggers
+    python3.14 -m tools.review_triggers          # the commits of `HEAD`
+    python3.14 -m tools.review_triggers <head>   # any commit, e.g. `FETCH_HEAD`
 """
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 
 from tools.ci_paths import counts
@@ -203,26 +205,64 @@ def level(found: list[str], paths: list[str], changed: int) -> str:
     return "medium" if frontend_app or changed < MEDIUM_UNDER_LINES else "high"
 
 
-NOT_A_DIFF = (
-    "review-triggers: that is not a diff, so the lines and queries cannot be read. "
-    "Pipe `git -c core.quotePath=false diff -U0 --no-renames origin/main...HEAD`."
+# A diff this file or the queue parses is git's own, whatever this machine's
+# config says: no external or text-converting diff, no colour, no renames, and
+# the `a/` and `b/` prefixes [`querying`] reads (`diff.noprefix` and
+# `diff.mnemonicPrefix` would change them).
+PLAIN_DIFF = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
 )
+UPSTREAM = "origin/main"
+BACKEND_CODE = (":(top)backend", ":(top,exclude)backend/tests")
 
 
-def main(diff: str) -> str:
-    """The triggers a unified diff (`git diff -U0`) hits, one per line, then the level."""
-    lines = diff.splitlines()
-    paths = [line.rsplit(" b/", 1)[-1] for line in lines if line.startswith("diff --git ")]
-    if diff.strip() and not paths:
-        raise SystemExit(NOT_A_DIFF)
-    body = [line for line in lines if not line.startswith(("+++ ", "--- "))]
-    added = sum(line.startswith("+") for line in body)
-    removed = sum(line.startswith("-") for line in body)
-    found = hits(paths, additions=added, queries=querying(diff))
+def report(paths: list[str], added: int, removed: int, queries: list[str], gates: list[str]) -> str:
+    """The triggers hit, one per line, then the level; or that there is none."""
+    found = hits(paths, added, (), queries, gates)
     if not found:
         return "no trigger: the review is not required."
     return "\n".join([*found, f"level: {level(found, paths, added + removed)}"])
 
 
+def main(head: str = "HEAD", cwd: str = ".") -> str:
+    """[`report`] for `head` against its merge base with `origin/main`.
+
+    Only what is committed counts. It gathers what the merge queue gathers
+    (`tools/merge_queue/judge.py`): the paths, the lines, the queries and both
+    sides of each [`GATED`] file.
+    """
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        command = ["git", "-c", "core.quotePath=false", *args]
+        return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+
+    def ask(*args: str) -> str:
+        done = git(*args)
+        if done.returncode != 0:
+            raise SystemExit(f"review-triggers: git {args[0]} failed: {done.stderr.strip()}")
+        return done.stdout
+
+    def show(rev: str, path: str) -> str | None:
+        done = git("show", f"{rev}:{path}")
+        return done.stdout if done.returncode == 0 else None
+
+    spec = f"{UPSTREAM}...{head}"
+    rows = [
+        line.split("\t", 2) for line in ask("diff", *PLAIN_DIFF, "--numstat", spec).splitlines()
+    ]
+    paths = [path for _, _, path in rows]
+    added = sum(int(row[0]) for row in rows if row[0].isdigit())
+    removed = sum(int(row[1]) for row in rows if row[1].isdigit())
+    queries = querying(ask("diff", *PLAIN_DIFF, "-U0", spec, "--", *BACKEND_CODE))
+    base = ask("merge-base", UPSTREAM, head).strip()
+    gates = [p for p, moved in GATED.items() if p in paths and moved(show(base, p), show(head, p))]
+    return report(paths, added, removed, queries, gates)
+
+
 if __name__ == "__main__":
-    print(main(sys.stdin.read()))
+    print(main(*sys.argv[1:2]))

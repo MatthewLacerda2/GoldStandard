@@ -48,8 +48,9 @@ Before the merge, when the PR hits any **trigger**:
 The paths each trigger covers are listed once, in `tools/review_triggers.py`:
 the merge queue reads it to hold a triggered PR until its review record exists,
 and `make tools` fails while a path named above is missing from it. Ask it about
-a branch by piping it the diff; it names the triggers hit and the review's level:
-`git -c core.quotePath=false diff -U0 --no-renames origin/main...HEAD | python3.14 -m tools.review_triggers`.
+the branch checked out with `python3.14 -m tools.review_triggers` (another
+commit: add it, as in `git fetch origin pull/<n>/head` then `FETCH_HEAD`): it
+names the triggers hit and the review's level.
 
 And **on demand**: whenever the user asks for a PR to be reviewed, open or
 already merged (*Catching up on a merged PR*, below).
