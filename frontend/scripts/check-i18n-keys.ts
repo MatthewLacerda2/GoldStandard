@@ -15,7 +15,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { asksIn, missingFrom } from "./i18n-keys/ask";
 import { isReader, judge, readsIn } from "./i18n-keys/find";
-import { gapsIn } from "./i18n-keys/parity";
+import { parityOf, type Gap } from "./i18n-keys/parity";
 
 const NAME = "check-i18n-keys";
 const FRONTEND = join(import.meta.dirname, "..");
@@ -28,6 +28,11 @@ const LOCALES_DIR = `${relative(FRONTEND, LOCALES)}/`;
  *  every key under it). An entry without a reason, or that excuses nothing,
  *  is reported, so the list stays true. */
 const KEPT: Readonly<Record<string, string>> = {};
+
+/** Keys not every locale carries (`i18n-keys/parity.ts`), each with its
+ *  reason: a form or a context only one language has. An entry is a key, a
+ *  namespace, or a plural group's base, and is held to a reason as `KEPT`. */
+const UNSHARED: Readonly<Record<string, string>> = {};
 
 const locales = readdirSync(LOCALES)
   .filter((name) => name.endsWith(".json"))
@@ -61,8 +66,10 @@ function everyKeyRead(): boolean {
   return false;
 }
 
+/** Every key the code asks for that a locale lacks: check 2's findings. */
+const missing = missingFrom(locales, asksIn(sources));
+
 function everyAskHad(): boolean {
-  const missing = missingFrom(locales, asksIn(sources));
   for (const { key, head, files, locales: lacking } of missing) {
     const asked = head ? `a key under ${key}…` : key;
     console.error(
@@ -78,17 +85,41 @@ function everyAskHad(): boolean {
   return false;
 }
 
+/** Whether check 2 already named this gap: the same key, lacking in the same
+ *  locales, said once. */
+const askedFor = ({ subject, locales: lacking }: Gap) =>
+  missing.some(
+    ({ key, head, locales: asked }) =>
+      !head && key === subject && lacking.every((l) => asked.includes(l)),
+  );
+
 function everyLocaleAlike(): boolean {
-  const gaps = gapsIn(locales);
-  for (const { key, locales: lacking } of gaps) {
+  const { gaps, staleUnshared, unnamed } = parityOf(locales, UNSHARED);
+  const unasked = gaps.filter((gap) => !askedFor(gap));
+  for (const file of unnamed) {
+    console.error(
+      `${NAME}: ${file} is named for no language Intl.PluralRules knows, so its plural forms` +
+        " go unchecked — name the file for its language, as i18next's resources do (pt-BR.json).",
+    );
+  }
+  for (const { key, locales: lacking } of unasked) {
     console.error(`${NAME}: ${key} is missing from ${lacking.join(", ")}`);
   }
-  if (gaps.length === 0) return true;
+  for (const entry of staleUnshared) {
+    console.error(
+      `${NAME}: UNSHARED names "${entry}" without a reason, or it excuses nothing (every locale has it now, or none) — give the reason or delete the entry.`,
+    );
+  }
+  if (gaps.length + staleUnshared.length + unnamed.length === 0) return true;
+  if (unasked.length + staleUnshared.length + unnamed.length === 0)
+    return false;
   console.error(
-    `\nAdd each missing key, translated, to every locale file named, in ${LOCALES_DIR}:` +
-      " every locale carries every key another one has, and every plural form its own" +
-      " language uses (Intl.PluralRules: en one/other, pt and es one/many/other). A plural" +
-      " group, `key (plural)`, is its forms `key_one`, `key_other`, ...\n",
+    `\nEvery locale carries every key another one has, and every plural form its own` +
+      " language uses (Intl.PluralRules: en one/other, pt and es one/many/other). For each" +
+      ` key named, add it, translated, to the locale files named, in ${LOCALES_DIR}; or,` +
+      " after a rename, delete it where it is stale. A plural group, `key (plural)`, is its" +
+      " forms `key_one`, `key_other`, ... A key not every locale needs goes in UNSHARED" +
+      " (scripts/check-i18n-keys.ts) with the reason.\n",
   );
   return false;
 }

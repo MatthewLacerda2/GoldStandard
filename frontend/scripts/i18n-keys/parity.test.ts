@@ -1,63 +1,63 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { Locale } from "./find";
-import { gapsIn } from "./parity";
+import { parityOf } from "./parity";
 
 const locales = (trees: Record<string, unknown>): Locale[] =>
   Object.entries(trees).map(([language, tree]) => ({
     file: `${language}.json`,
     tree,
   }));
+/** The gaps, as `key: locales`, with nothing unshared. */
+const gapsIn = (trees: Record<string, unknown>) =>
+  parityOf(locales(trees), {}).gaps.map(
+    ({ key, locales: lacking }) => `${key}: ${lacking.join(", ")}`,
+  );
 
-describe("gapsIn", () => {
+describe("parityOf", () => {
   it("names a key one locale lacks, and only the locales lacking it", () => {
     const columns = { name: "N", status: "S" };
     expect(
-      gapsIn(
-        locales({
-          en: { columns },
-          pt: { columns: { name: "N" } },
-          es: { columns },
-        }),
-      ),
-    ).toEqual([{ key: "columns.status", locales: ["pt.json"] }]);
+      gapsIn({
+        en: { columns },
+        pt: { columns: { name: "N" } },
+        es: { columns },
+      }),
+    ).toEqual(["columns.status: pt.json"]);
   });
 
   it("names a plural group by its base when a locale has none of its forms", () => {
     expect(
-      gapsIn(
-        locales({
-          en: { count_one: "1", count_other: "n" },
-          pt: { title: "T" },
-        }),
-      ),
-    ).toEqual([
-      { key: "count (plural)", locales: ["pt.json"] },
-      { key: "title", locales: ["en.json"] },
-    ]);
+      gapsIn({ en: { count_one: "1", count_other: "n" }, pt: { title: "T" } }),
+    ).toEqual(["count (plural): pt.json", "title: en.json"]);
   });
 
   it("names each plural form a locale's own language uses and it lacks", () => {
-    expect(
-      gapsIn(
-        locales({
-          en: { count_one: "1", count_other: "n" },
-          pt: { count_one: "1", count_other: "n" },
-          es: { count_one: "1", count_other: "n" },
-        }),
-      ),
-    ).toEqual([{ key: "count_many", locales: ["pt.json", "es.json"] }]);
+    const counted = { count_one: "1", count_other: "n" };
+    expect(gapsIn({ en: counted, pt: counted, es: counted })).toEqual([
+      "count_many: pt.json, es.json",
+    ]);
+    expect(gapsIn({ en: counted, pt: { count_one: "1" } })).toEqual([
+      "count_many: pt.json",
+      "count_other: pt.json",
+    ]);
   });
 
   it("passes en one/other against pt one/many/other, and a _zero only one has", () => {
     expect(
-      gapsIn(
-        locales({
-          en: { count_zero: "0", count_one: "1", count_other: "n" },
-          pt: { count_one: "1", count_many: "m", count_other: "n" },
-        }),
-      ),
+      gapsIn({
+        en: { count_zero: "0", count_one: "1", count_other: "n" },
+        pt: { count_one: "1", count_many: "m", count_other: "n" },
+      }),
     ).toEqual([]);
+  });
+
+  it("passes keys that only look plural: steps one and two, a status other", () => {
+    const wizard = { step_one: "First", step_two: "Second" };
+    const status = { status_draft: "Draft", status_other: "Other" };
+    expect(gapsIn({ en: { wizard, status }, pt: { wizard, status } })).toEqual(
+      [],
+    );
   });
 
   it("tells an ordinal group from a cardinal one, each by its own categories", () => {
@@ -69,31 +69,47 @@ describe("gapsIn", () => {
       place_ordinal_few: "3rd",
       place_ordinal_other: "nth",
     };
-    expect(
-      gapsIn(
-        locales({
-          en,
-          pt: { place_one: "1", place_many: "m", place_other: "n" },
-        }),
-      ),
-    ).toEqual([{ key: "place (ordinal plural)", locales: ["pt.json"] }]);
+    const pt = { place_one: "1", place_many: "m", place_other: "n" };
+    expect(gapsIn({ en, pt })).toEqual(["place (ordinal plural): pt.json"]);
     const { place_ordinal_few: _few, ...short } = en;
-    expect(gapsIn(locales({ en: short }))).toEqual([
-      { key: "place_ordinal_few", locales: ["en.json"] },
-    ]);
+    expect(gapsIn({ en: short })).toEqual(["place_ordinal_few: en.json"]);
   });
 
   it("tells a plain key from a plural group of the same base", () => {
-    expect(
-      gapsIn(
-        locales({
-          en: { count: "c" },
-          pt: { count_one: "1", count_many: "m", count_other: "n" },
-        }),
-      ),
-    ).toEqual([
-      { key: "count", locales: ["pt.json"] },
-      { key: "count (plural)", locales: ["en.json"] },
+    const pt = { count_one: "1", count_many: "m", count_other: "n" };
+    expect(gapsIn({ en: { count: "c" }, pt })).toEqual([
+      "count: pt.json",
+      "count (plural): en.json",
     ]);
+  });
+
+  it("excuses what UNSHARED names with a reason, and reports an entry that excuses nothing", () => {
+    const trees = locales({
+      en: { a: { title: "T" }, count_one: "1", count_other: "n" },
+      pt: {
+        a: { title: "T", greeting_male: "Bem-vindo" },
+        count_one: "1",
+        count_other: "n",
+      },
+    });
+    const unshared = {
+      a: "pt greets by gender; en has one greeting",
+      count: "pt's many form is written later",
+      gone: "excuses nothing",
+      "a.title": " ",
+    };
+    const { gaps, staleUnshared } = parityOf(trees, unshared);
+    expect(gaps).toEqual([]);
+    expect(staleUnshared).toEqual(["gone", "a.title"]);
+  });
+
+  it("names a locale file that is named for no known language, and skips its plural forms", () => {
+    const counted = { count_one: "1", count_other: "n" };
+    const { gaps, unnamed } = parityOf(
+      locales({ en: counted, pt_BR: counted, xx: counted }),
+      {},
+    );
+    expect(unnamed).toEqual(["pt_BR.json", "xx.json"]);
+    expect(gaps).toEqual([]);
   });
 });

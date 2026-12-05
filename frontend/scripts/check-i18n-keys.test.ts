@@ -64,6 +64,8 @@ describe("check-i18n-keys.ts", { timeout: GIT_SPAWN_TIMEOUT_MS }, () => {
       "page.added (asked for in page.tsx) is missing from pt.json",
     );
     expect(stderr).not.toContain("en.json");
+    // Said once: the parity check leaves to this one a key the code asks for.
+    expect(stderr).not.toContain("page.added is missing");
   });
 
   it("reports an unread key and a missing key together", () => {
