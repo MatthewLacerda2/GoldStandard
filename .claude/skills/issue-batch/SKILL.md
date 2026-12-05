@@ -185,7 +185,8 @@ batch changes:
   neither.** The session dispatches `independent-review` when a trigger hits,
   sends the findings back to the coder to answer, and labels the pull request
   `queue` once it is ready. A hand-back goes to the coder that wrote the
-  branch, or to the `merge-fixer` when it is mechanical (*Briefing a subagent*).
+  branch, or to the `coder` that took it over after two rounds (*Which coder*),
+  or to the `merge-fixer` when it is mechanical (*Briefing a subagent*).
 
 ## Re-read the board after every merge
 
@@ -202,13 +203,46 @@ orders what gets **merged**, not what gets started.
 yet*, and no amount of the issue looking ready overrides that. Everything else is
 startable the moment it exists, including an issue filed a minute ago.
 
+## Which coder: the `sonnet` label
+
+Opus does the better job, so Sonnet takes only what does not need it. The
+`sonnet` label is the whole decision: nobody picks a model at launch. An issue
+gets it only when all four hold, and **in doubt it does not**:
+
+1. **Nothing to decide**: it names the change, where it goes (the symbols and
+   paths) and the test that proves it.
+2. **Nothing to find out**: no diagnosis or measurement shapes the work.
+3. **Nothing delicate**: no performance target, and the paths it names hit no
+   review trigger (`printf '%s\n' <paths> | python3.14 -m tools.review_triggers`
+   says `no trigger`). Database access, the API contract, auth, CI and the
+   gates are the code that holds or judges everything else, so they stay on
+   Opus; so does stored data, since a model column is database access.
+4. **Not big**: one layer, so never an API change, and not `refactor`.
+
+Whoever files an issue applies the test, and the batch's session again before
+the brief: a `sonnet` label that no longer holds comes off.
+
+- **Dispatch by the agent, never by `model`.** A `sonnet` issue goes to
+  `coder-sonnet` (`subagent_type: "coder-sonnet"`,
+  `.claude/agents/coder-sonnet.md`, the `coder` definition pinned to Sonnet),
+  any other to `coder`. A `model` argument to the `Agent` tool overrides the pin.
+- **Back to Opus after two rounds.** A `coder-sonnet` branch whose review
+  findings went back twice is taken over by a `coder`, briefed with the pull
+  request and the findings still open.
+- **A small `sonnet` issue rides in a branch in flight** when it edits files
+  that branch already edits: that branch's brief takes it, and its pull request
+  closes both, a `Closes #N` line each. No second coder, conflict or CI round
+  is paid.
+- **The reviewer stays on Opus** whatever the coder ran on.
+
 ## Briefing a subagent
 
 A branch's coder is the `coder` agent (`subagent_type: "coder"`,
-`.claude/agents/coder.md`). Its definition holds what every coder is told: what
-to read first, its worktree, the draft and when it goes ready, never merging,
-labelling or reviewing its own pull request, nothing long-running, the issue
-number in scratch filenames. The brief carries only what this branch adds:
+`.claude/agents/coder.md`), or `coder-sonnet` for a `sonnet` issue (*Which
+coder*). Its definition holds what every coder is told: what to read first,
+its worktree, the draft and when it goes ready, never merging, labelling or
+reviewing its own pull request, nothing long-running, the issue number in
+scratch filenames. The brief carries only what this branch adds:
 
 - **The issue**, and the branch's name.
 - The **base commit**, and what has landed recently that it must respect.
@@ -219,10 +253,10 @@ number in scratch filenames. The brief carries only what this branch adds:
   `make claude-usage` ties an agent's tokens to a pull request by that number.
 
 A review's findings go back to the same coder (`SendMessage` resumes it with
-its context). A hand-back the queue gives for a mechanical reason, a conflict
-where both sides are kept or a one-line red, goes to the `merge-fixer` agent
-instead (`.claude/agents/merge-fixer.md`): it runs on a cheaper model and stops
-when the fix is not mechanical. **Take `queue` off first**
+its context), short of *Which coder*'s two rounds. A hand-back the queue gives
+for a mechanical reason, a conflict where both sides are kept or a one-line
+red, goes to the `merge-fixer` agent instead (`.claude/agents/merge-fixer.md`):
+it runs on a cheaper model and stops when the fix is not mechanical. **Take `queue` off first**
 (`gh api -X DELETE repos/{owner}/{repo}/issues/N/labels/queue`): a hand-back is
 not a removal, and the queue would merge the fixer's push the moment CI is
 green. After it pushes, read what it resolved, then put the label back: a

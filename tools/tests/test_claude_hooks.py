@@ -281,6 +281,29 @@ ONTO_MAIN = (
 )
 
 
+def definition(name: str) -> str:
+    """The text of the agent definition `name`."""
+    return (CLAUDE / f"agents/{name}.md").read_text()
+
+
+def fields(text: str) -> dict[str, str]:
+    """An agent definition's front-matter fields."""
+    return dict(line.split(": ", 1) for line in text.split("---\n")[1].splitlines())
+
+
+# What a copy of an agent definition may change: what it is called and what runs it.
+OWN_FIELDS = ("name", "description", "model")
+
+
+def drift(base: str, copy: str) -> list[str]:
+    """The fields, and the body, that `copy` changes of `base` beyond [`OWN_FIELDS`]."""
+    old, new = fields(base), fields(copy)
+    keys = sorted((old.keys() | new.keys()) - set(OWN_FIELDS))
+    changed = [key for key in keys if old.get(key) != new.get(key)]
+    body = base.split("---\n", 2)[2] != copy.split("---\n", 2)[2]
+    return changed + (["the body"] if body else [])
+
+
 class Wiring(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = json.loads((CLAUDE / "settings.json").read_text())
@@ -317,10 +340,9 @@ class Wiring(unittest.TestCase):
 
     def test_each_agent_is_named_for_its_file(self) -> None:
         for path in sorted((CLAUDE / "agents").glob("*.md")):
-            front = path.read_text().split("---\n")[1]
-            fields = dict(line.split(": ", 1) for line in front.splitlines())
-            self.assertEqual(fields["name"], path.stem)
-            self.assertTrue(fields["description"].strip())
+            front = fields(path.read_text())
+            self.assertEqual(front["name"], path.stem)
+            self.assertTrue(front["description"].strip())
 
     def test_the_reviewer_has_no_tool_that_writes_a_file(self) -> None:
         front = (CLAUDE / "agents/reviewer.md").read_text().split("---\n")[1]
@@ -333,7 +355,26 @@ class Wiring(unittest.TestCase):
         for skill in sorted((CLAUDE / "skills").glob("*/SKILL.md")):
             named = set(re.findall(r'subagent_type: "([\w-]+)"', skill.read_text()))
             self.assertLessEqual(named - {"fork"}, defined, skill)
-        self.assertEqual(defined, {"coder", "reviewer", "merge-fixer"})
+        self.assertEqual(defined, {"coder", "coder-sonnet", "reviewer", "merge-fixer"})
+
+    def test_the_sonnet_coder_is_the_coder_on_sonnet(self) -> None:
+        coder, sonnet = (definition(name) for name in ("coder", "coder-sonnet"))
+        self.assertEqual(fields(sonnet)["model"], "sonnet")
+        self.assertEqual(fields(coder)["model"], "opus")
+        why = "coder-sonnet.md is coder.md but for name, description and model: edit both alike"
+        self.assertEqual(drift(coder, sonnet), [], why)
+
+    def test_drift_is_what_a_copy_changes_beyond_its_own_three_fields(self) -> None:
+        coder = definition("coder")
+        renamed = coder.replace("name: coder\n", "name: other\n").replace("model: opus", "model: x")
+        self.assertEqual(drift(coder, renamed), [])
+        self.assertEqual(drift(coder, coder.replace("Never merge", "Merge")), ["the body"])
+        isolated = coder.replace("model: opus\n", "model: opus\nisolation: worktree\n")
+        self.assertEqual(drift(coder, isolated), ["isolation"])
+
+    def test_the_reviewer_stays_on_opus(self) -> None:
+        # Whatever model the coder ran on, the review of its branch does not.
+        self.assertEqual(fields(definition("reviewer"))["model"], "opus")
 
 
 class NoAttribution(unittest.TestCase):
