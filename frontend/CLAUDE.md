@@ -53,13 +53,24 @@ carry the word says why, inline: `// lint: allow(marker) <why>` in the comment
 on that line or on the line directly above it — the same spelling the
 backend's `house_lint.py` reads. ESLint's own inline comments
 (`eslint-disable`, `/* eslint <rule>: off */`) still silence it, as they do any
-rule, and nothing yet asks them for a reason.
+rule, and must give their reason too (_Excusing a line_, below).
 The root's marker check (`tools/markers.py`) leaves every tracked `.ts`/`.tsx`
 file to this rule, so `eslint-rules/marker-scope.test.ts` fails when
 `eslint.config.ts` ignores one, runs the rule below error on it or gives it a
 processor, and when `bun run check` runs ESLint as anything but `eslint .`.
 The files `tools/markers.py`'s `NOT_READ` names (the generated route tree)
 are the exception.
+
+## Excusing a line (an ESLint error too)
+
+A line excused from an ESLint rule names the rule and says why, after `--`:
+`// eslint-disable-next-line <rule> -- <why>`. Every ESLint directive comment
+except `eslint-enable` needs the reason: the file-wide `/* eslint-disable */`,
+`/* eslint <rule>: off -- <why> */` and `/* global <name> -- <why> */` too
+(`@eslint-community/eslint-comments/require-description`, its wiring held by
+`eslint-rules/disable-reason.test.ts`). `eslint-enable` only restores rules
+and needs none. The generated `src/routeTree.gen.ts` keeps its bare disable:
+ESLint ignores the file.
 
 ## Dead code (`make front-deadcode`)
 
