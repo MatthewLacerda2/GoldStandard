@@ -55,7 +55,7 @@ describe("asksIn", () => {
       { file: "b.tsx", text: `t("a.x");` },
     ]);
     expect(asks).toEqual([
-      { key: "a.x", head: false, files: ["a.tsx", "b.tsx"] },
+      { key: "a.x", head: false, files: ["a.tsx", "b.tsx"], counted: false },
     ]);
   });
 
@@ -66,6 +66,28 @@ describe("asksIn", () => {
       `t(LABEL); t("a." + name); t(\`\${ns}.title\`); t("");`,
     ].join("\n");
     expect(asked(text)).toEqual([]);
+  });
+});
+
+describe("asksIn's count", () => {
+  it("marks a key asked for with a count, by an option or beside an i18nKey", () => {
+    const text = [
+      `t("a.counted", { count }); t("a.quoted", { "count": n });`,
+      `<Trans i18nKey="a.trans" count={n} />; const p = { i18nKey: "a.prop", count: 2 };`,
+      `t("a.plain"); t("a.other", { other: 1 }); <Trans i18nKey="a.bare" />;`,
+    ].join("\n");
+    const marked = asksIn([{ file: "page.tsx", text }]).map(
+      (ask) => `${ask.key} ${ask.counted}`,
+    );
+    expect(marked).toEqual([
+      "a.counted true",
+      "a.quoted true",
+      "a.trans true",
+      "a.prop true",
+      "a.plain false",
+      "a.other false",
+      "a.bare false",
+    ]);
   });
 });
 
@@ -80,6 +102,7 @@ describe("missingFrom", () => {
         key: "a.typo",
         head: false,
         files: ["page.tsx"],
+        counted: false,
         locales: ["en.json", "pt.json"],
       },
     ]);

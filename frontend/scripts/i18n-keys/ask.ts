@@ -48,9 +48,11 @@ interface Key {
   head: boolean;
 }
 
-/** A key, and the files asking for it. */
+/** A key, the files asking for it, and whether any asks with a `count`:
+ *  then the key is a plural group's base (`parity.ts`). */
 export interface Ask extends Key {
   files: string[];
+  counted: boolean;
 }
 
 /** An asked key, and the locale files that lack it. */
@@ -106,14 +108,39 @@ function named(node: ts.Node | undefined): Key[] {
   return wraps ? named(node.expression) : [];
 }
 
+/** Whether one of these properties or attributes is named `count`. */
+const namesCount = (properties: readonly ts.Declaration[]) =>
+  properties.some((property) => {
+    const name = ts.getNameOfDeclaration(property);
+    const plain = name && (ts.isIdentifier(name) || ts.isStringLiteral(name));
+    return plain === true && name.text === "count";
+  });
+
+/** Whether an ask passes a `count`: `t(key, { count })`, or a `count`
+ *  beside the `i18nKey` (`<Trans i18nKey="a.b" count={n} />`). */
+function passesCount(node: ts.Node): boolean {
+  if (ts.isCallExpression(node)) {
+    const options = node.arguments[1];
+    return (
+      options !== undefined &&
+      ts.isObjectLiteralExpression(options) &&
+      namesCount(options.properties)
+    );
+  }
+  const holder = node.parent;
+  if (ts.isJsxAttributes(holder)) return namesCount(holder.properties);
+  return ts.isObjectLiteralExpression(holder) && namesCount(holder.properties);
+}
+
 /** Every key `sources` ask for, each once, with the files asking. */
 export function asksIn(sources: Source[]): Ask[] {
   const asks = new Map<string, Ask>();
   walk(sources, (node, file) => {
     for (const { key, head } of named(keyArgument(node))) {
       const id = `${head ? "head" : "key"} ${key}`;
-      const ask = asks.get(id) ?? { key, head, files: [] };
+      const ask = asks.get(id) ?? { key, head, files: [], counted: false };
       if (!ask.files.includes(file)) ask.files.push(file);
+      ask.counted ||= passesCount(node);
       asks.set(id, ask);
     }
   });

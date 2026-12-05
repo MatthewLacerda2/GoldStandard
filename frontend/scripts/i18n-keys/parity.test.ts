@@ -83,9 +83,9 @@ describe("parityOf", () => {
     ]);
   });
 
-  it("excuses what UNSHARED names with a reason, and reports an entry that excuses nothing", () => {
+  it("excuses a key, one form, or a namespace UNSHARED names", () => {
     const trees = locales({
-      en: { a: { title: "T" }, count_one: "1", count_other: "n" },
+      en: { a: { title: "T" }, b: "B", count_one: "1", count_other: "n" },
       pt: {
         a: { title: "T", greeting_male: "Bem-vindo" },
         count_one: "1",
@@ -94,13 +94,47 @@ describe("parityOf", () => {
     });
     const unshared = {
       a: "pt greets by gender; en has one greeting",
-      count: "pt's many form is written later",
-      gone: "excuses nothing",
-      "a.title": " ",
+      b: "en only: a hint pt does not show",
+      count_many: "pt's many form is written later",
     };
+    expect(parityOf(trees, unshared)).toEqual({
+      gaps: [],
+      staleUnshared: [],
+      unnamed: [],
+    });
+  });
+
+  it("excuses by a base only the group missing whole, never its forms", () => {
+    const counted = { count_one: "1", count_other: "n" };
+    const trees = locales({
+      en: counted,
+      pt: { count_one: "1", count_many: "m" },
+      es: {},
+    });
+    const { gaps } = parityOf(trees, { count: "es counts nothing yet" });
+    expect(
+      gaps.map(({ key, locales: lacking }) => `${key}: ${lacking}`),
+    ).toEqual(["count_other: pt.json"]);
+  });
+
+  it("reports an entry that excuses nothing, and one without a reason though it excuses", () => {
+    const trees = locales({ en: { a: "A", b: "B" }, pt: {} });
+    const unshared = { a: "en only", b: " ", gone: "excuses nothing" };
     const { gaps, staleUnshared } = parityOf(trees, unshared);
     expect(gaps).toEqual([]);
-    expect(staleUnshared).toEqual(["gone", "a.title"]);
+    expect(staleUnshared).toEqual(["b", "gone"]);
+  });
+
+  it("takes a key the code asks for with a count as a plural group, though it holds only other", () => {
+    const trees = locales({ en: { count_other: "n" } });
+    expect(parityOf(trees, {}).gaps).toEqual([]);
+    expect(parityOf(trees, {}, new Set(["count"])).gaps).toEqual([
+      {
+        key: "count_one",
+        locales: ["en.json"],
+        plural: { base: "count", whole: false },
+      },
+    ]);
   });
 
   it("names a locale file that is named for no known language, and skips its plural forms", () => {

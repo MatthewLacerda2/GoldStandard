@@ -14,7 +14,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { asksIn, missingFrom } from "./i18n-keys/ask";
-import { isReader, judge, readsIn } from "./i18n-keys/find";
+import { isReader, judge, pluralBase, readsIn } from "./i18n-keys/find";
 import { parityOf, type Gap } from "./i18n-keys/parity";
 
 const NAME = "check-i18n-keys";
@@ -30,8 +30,11 @@ const LOCALES_DIR = `${relative(FRONTEND, LOCALES)}/`;
 const KEPT: Readonly<Record<string, string>> = {};
 
 /** Keys not every locale carries (`i18n-keys/parity.ts`), each with its
- *  reason: a form or a context only one language has. An entry is a key, a
- *  namespace, or a plural group's base, and is held to a reason as `KEPT`. */
+ *  reason: a form or a context only one language has. An entry is a key or
+ *  one plural form (`"items.count_many"`), a namespace (`"items.status"`
+ *  excuses every key under it), or a plural group's base (`"items.count"`),
+ *  which excuses the group missing whole, not its forms one by one. An entry
+ *  without a reason, or that excuses nothing, is reported, as in `KEPT`. */
 const UNSHARED: Readonly<Record<string, string>> = {};
 
 const locales = readdirSync(LOCALES)
@@ -47,8 +50,10 @@ const sources = readdirSync(SRC, { recursive: true, encoding: "utf8" })
     text: readFileSync(join(SRC, path), "utf8"),
   }));
 
+/** Check 1's findings: the keys nothing reads, the wrong `KEPT` entries. */
+const { unused, staleKept } = judge(locales, readsIn(sources), KEPT);
+
 function everyKeyRead(): boolean {
-  const { unused, staleKept } = judge(locales, readsIn(sources), KEPT);
   for (const { key, files } of unused) {
     console.error(`${NAME}: ${key} (${files.join(", ")}) is read nowhere`);
   }
@@ -66,8 +71,9 @@ function everyKeyRead(): boolean {
   return false;
 }
 
-/** Every key the code asks for that a locale lacks: check 2's findings. */
-const missing = missingFrom(locales, asksIn(sources));
+/** Check 2's findings: every key the code asks for that a locale lacks. */
+const asks = asksIn(sources);
+const missing = missingFrom(locales, asks);
 
 function everyAskHad(): boolean {
   for (const { key, head, files, locales: lacking } of missing) {
@@ -85,24 +91,38 @@ function everyAskHad(): boolean {
   return false;
 }
 
-/** Whether check 2 already named this gap: the same key, lacking in the same
- *  locales, said once. */
-const askedFor = ({ subject, locales: lacking }: Gap) =>
+/** Whether check 2 already named this gap, so it is said once: the key, the
+ *  base of a group missing whole, or a head above it, lacking in the same
+ *  locales. */
+const askedFor = ({ key: gapKey, plural, locales: lacking }: Gap) =>
   missing.some(
     ({ key, head, locales: asked }) =>
-      !head && key === subject && lacking.every((l) => asked.includes(l)),
+      lacking.every((file) => asked.includes(file)) &&
+      (head
+        ? gapKey.startsWith(key)
+        : key === gapKey || (plural?.whole === true && key === plural.base)),
   );
 
+/** Whether check 1 already named this gap: a key nothing reads wants
+ *  deleting, not adding. A plural gap goes by its group's forms. */
+const unread = new Set(unused.map(({ key }) => key));
+const unreadBases = new Set(unused.map(({ key }) => pluralBase(key)));
+const readNowhere = ({ key, plural }: Gap) =>
+  unread.has(key) || (plural !== undefined && unreadBases.has(plural.base));
+
 function everyLocaleAlike(): boolean {
-  const { gaps, staleUnshared, unnamed } = parityOf(locales, UNSHARED);
-  const unasked = gaps.filter((gap) => !askedFor(gap));
+  const counted = new Set(
+    asks.filter((ask) => ask.counted && !ask.head).map(({ key }) => key),
+  );
+  const { gaps, staleUnshared, unnamed } = parityOf(locales, UNSHARED, counted);
+  const said = gaps.filter((gap) => !askedFor(gap) && !readNowhere(gap));
   for (const file of unnamed) {
     console.error(
       `${NAME}: ${file} is named for no language Intl.PluralRules knows, so its plural forms` +
         " go unchecked — name the file for its language, as i18next's resources do (pt-BR.json).",
     );
   }
-  for (const { key, locales: lacking } of unasked) {
+  for (const { key, locales: lacking } of said) {
     console.error(`${NAME}: ${key} is missing from ${lacking.join(", ")}`);
   }
   for (const entry of staleUnshared) {
@@ -111,8 +131,7 @@ function everyLocaleAlike(): boolean {
     );
   }
   if (gaps.length + staleUnshared.length + unnamed.length === 0) return true;
-  if (unasked.length + staleUnshared.length + unnamed.length === 0)
-    return false;
+  if (said.length + staleUnshared.length + unnamed.length === 0) return false;
   console.error(
     `\nEvery locale carries every key another one has, and every plural form its own` +
       " language uses (Intl.PluralRules: en one/other, pt and es one/many/other). For each" +

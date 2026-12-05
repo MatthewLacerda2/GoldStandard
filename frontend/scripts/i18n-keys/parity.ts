@@ -15,23 +15,26 @@
 //      `resources`; a name `Intl.PluralRules` does not know is reported. A
 //      form the language never uses (`_zero` in en, which i18next accepts for
 //      a count of 0) is not asked for, nor reported.
-// A key whose name only looks plural is not a group: the locales together
-// must hold its `other` form (every language uses `other`) and one more.
+// A key whose name only looks plural is not a group. It is one when the code
+// asks for its base with a `count` (`ask.ts`), or the locales together hold
+// its `other` form (every language uses `other`) and one more:
 // `wizard.step_one` and `_two` are two steps, `items.status_other` beside
-// `items.status_draft` is a status; each is compared as a plain key.
+// `items.status_draft` is a status, each compared as a plain key.
 //
 // A key not every locale needs (a form only one language has, say) goes in
-// `UNSHARED` (check-i18n-keys.ts) with the reason: a key or a namespace, a
-// plural group by its base.
+// `UNSHARED` (check-i18n-keys.ts) with the reason. An entry excuses the gap
+// it names exactly (`a.title`, one form `a.count_many`), every gap under a
+// namespace (`a`), or a plural group missing whole, by its base (`a.count`);
+// a base does not excuse the group's forms one by one.
 import { basename } from "node:path";
 import { leafKeys, PLURAL_SUFFIX, type Locale } from "./find";
 
-/** A key some locales lack. `subject` is the key, or the base of the plural
- *  group `key` names or is a form of: what `UNSHARED` excuses it by. */
+/** A key some locales lack. A plural group's gap says its base, and whether
+ *  the group is missing whole (`a.count (plural)`) or one form of it. */
 export interface Gap {
   key: string;
-  subject: string;
   locales: string[];
+  plural?: { base: string; whole: boolean };
 }
 
 /** The gaps, the `unshared` entries that are wrong (no reason, or excusing
@@ -71,16 +74,24 @@ const groupOf = ({ base, type }: { base: string; type: string }) =>
 const formKey = ({ base, type }: Plural, category: string) =>
   `${base}_${type === "ordinal" ? "ordinal_" : ""}${category}`;
 
-/** The plural groups the locales together hold: `other` and one more form. */
-function pluralGroups(leaves: string[][]): Set<string> {
-  const forms = new Map<string, Set<string>>();
+/** The plural groups the locales together hold: those the code counts, and
+ *  any with `other` and one more form. */
+function pluralGroups(leaves: string[][], counted: Set<string>): Set<string> {
+  const forms = new Map<string, { base: string; categories: Set<string> }>();
   for (const key of leaves.flat()) {
     const form = formOf(key);
     if (form === undefined) continue;
-    const group = groupOf(form);
-    forms.set(group, (forms.get(group) ?? new Set()).add(form.category));
+    const group = forms.get(groupOf(form)) ?? {
+      base: form.base,
+      categories: new Set(),
+    };
+    forms.set(groupOf(form), group);
+    group.categories.add(form.category);
   }
-  const groups = [...forms].filter(([, c]) => c.has("other") && c.size > 1);
+  const groups = [...forms].filter(
+    ([, { base, categories }]) =>
+      counted.has(base) || (categories.has("other") && categories.size > 1),
+  );
   return new Set(groups.map(([group]) => group));
 }
 
@@ -112,20 +123,28 @@ function known(language: string): boolean {
   }
 }
 
+/** Whether an `unshared` entry excuses a gap: by its exact key, a namespace
+ *  above it, or, for a group missing whole, its base. */
+const excuses = (entry: string, { key, plural }: Gap) =>
+  key === entry ||
+  key.startsWith(`${entry}.`) ||
+  (plural?.whole === true && plural.base === entry);
+
 /** Every key some locale lacks, by rules 1 and 2, less what `unshared`
- *  excuses. */
+ *  excuses. `counted` holds the keys the code asks for with a `count`. */
 export function parityOf(
   locales: Locale[],
   unshared: Readonly<Record<string, string>>,
+  counted: Set<string> = new Set(),
 ): Parity {
   const found = new Map<string, Gap>();
-  const lacks = (key: string, subject: string, file: string) => {
-    const gap = found.get(key) ?? { key, subject, locales: [] };
+  const lacks = (key: string, file: string, plural?: Gap["plural"]) => {
+    const gap = found.get(key) ?? { key, locales: [], plural };
     gap.locales.push(file);
     found.set(key, gap);
   };
   const leaves = locales.map(({ tree }) => leafKeys(tree));
-  const groups = pluralGroups(leaves);
+  const groups = pluralGroups(leaves, counted);
   const held = locales.map(({ file }, i) => ({
     file,
     language: basename(file, ".json"),
@@ -134,7 +153,8 @@ export function parityOf(
   const every = new Map(held.flatMap(({ units }) => [...units]));
   for (const [name, plural] of every) {
     for (const { file, units } of held) {
-      if (!units.has(name)) lacks(name, plural?.base ?? name, file);
+      if (units.has(name)) continue;
+      lacks(name, file, plural && { base: plural.base, whole: true });
     }
   }
   const unnamed = held.filter(({ language }) => !known(language));
@@ -145,15 +165,16 @@ export function parityOf(
       const rules = new Intl.PluralRules(language, { type: plural.type });
       for (const category of rules.resolvedOptions().pluralCategories) {
         if (plural.categories.has(category)) continue;
-        lacks(formKey(plural, category), plural.base, file);
+        lacks(formKey(plural, category), file, {
+          base: plural.base,
+          whole: false,
+        });
       }
     }
   }
   const excusing = new Set<string>();
-  const gaps = [...found.values()].filter(({ subject }) => {
-    const entry = Object.keys(unshared).find(
-      (e) => subject === e || subject.startsWith(`${e}.`),
-    );
+  const gaps = [...found.values()].filter((gap) => {
+    const entry = Object.keys(unshared).find((e) => excuses(e, gap));
     if (entry !== undefined) excusing.add(entry);
     return entry === undefined;
   });

@@ -93,6 +93,25 @@ describe("check-i18n-keys.ts", { timeout: GIT_SPAWN_TIMEOUT_MS }, () => {
     expect(stderr).not.toContain("en.json");
   });
 
+  it("says once a gap another check names: under a head asked for, or a key read nowhere", () => {
+    const { status, stderr } = gate({
+      "src/i18n/locales/en.json": locale({
+        page: { cols: { name: "N" }, kinds: { a: "A", b: "B" }, gone: "G" },
+      }),
+      "src/i18n/locales/pt.json": locale({ page: { kinds: { a: "A" } } }),
+      "src/page.tsx": "t(`page.cols.${column}`); t(`page.kinds.${kind}`);",
+    });
+    expect(status).toBe(1);
+    expect(stderr).toContain(
+      "a key under page.cols.… (asked for in page.tsx) is missing from pt.json",
+    );
+    expect(stderr).toContain("page.gone (en.json) is read nowhere");
+    // The control: a gap only parity sees is still said.
+    expect(stderr).toContain("page.kinds.b is missing from pt.json");
+    expect(stderr).not.toContain("page.cols.name is missing");
+    expect(stderr).not.toContain("page.gone is missing");
+  });
+
   it("passes when every locale has every key asked for, and each is read", () => {
     const en = { page: { title: "T", count_one: "1", count_other: "n" } };
     const pt = { page: { ...en.page, count_many: "m" } };

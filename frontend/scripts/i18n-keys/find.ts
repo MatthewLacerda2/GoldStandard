@@ -87,7 +87,8 @@ export function leafKeys(tree: unknown, prefix = ""): string[] {
 }
 
 /** Calls `visit` on every node of every source's syntax tree, with the
- *  file's name. Comments are not nodes, so nothing in one is seen. */
+ *  file's name; each node knows its parent. Comments are not nodes, so
+ *  nothing in one is seen. */
 export function walk(
   sources: Source[],
   visit: (node: ts.Node, file: string) => void,
@@ -97,7 +98,7 @@ export function walk(
       visit(node, file);
       ts.forEachChild(node, down);
     };
-    down(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false));
+    down(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
   }
 }
 
