@@ -67,14 +67,15 @@ LAYERS: dict[str, tuple[str, ...]] = {
 # jobs that run on every change (`changes`, `tools`, `CI ok`). `tools/` is
 # here because the `tools` job runs `make tools` on every change anyway (a
 # file a layer's gates also read is claimed by that layer as well, as
-# `tools/markers.py` is by the frontend), and `.githooks/` because its tests
-# are in `tools/tests/`.
+# `tools/markers.py` is by the frontend), and `.githooks/` and the re-judge
+# workflow because their tests are in `tools/tests/`.
 UNGATED = (
     "**/*.md",
     ".githooks/**",
     ".claude/**",
     ".github/dependabot.yml",
     ".github/rulesets/**",
+    ".github/workflows/regression-rejudge.yml",
     ".gitignore",
     "tools/**",
 )

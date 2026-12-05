@@ -75,6 +75,10 @@ def rejudge(
             )
         sleep(POLL_SECONDS)
     refused = hub.rerun_job(job["id"])
+    # A POST retried in transit is refused when its first try was taken: a
+    # newer `regression` run says it was.
+    if refused and checks.mine(REGRESSION, hub.check_runs(pull["head"]))[-1]["id"] != job["id"]:
+        refused = None
     if refused:
         raise Refused(
             f"GitHub refused to re-run #{number}'s `regression` job: {refused}\n"

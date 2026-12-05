@@ -106,6 +106,15 @@ class Rejudge(unittest.TestCase):
             self.judge()
         self.assertIn("actions/runs/100/job/9", str(refused.exception))
 
+    def test_a_refusal_after_github_took_the_re_run_is_not_a_failure(self) -> None:
+        # The POST is retried in transit, and a retry of one it took is refused.
+        def taken_then_refused(job: int) -> str:
+            self.hub.runs[self.pull["head"]].append(regression(11))
+            return "HTTP 403: This workflow is already running"
+
+        self.hub.rerun_job = taken_then_refused
+        self.assertIn("re-ran", self.judge())
+
 
 class FixPutOnAnIssue(unittest.TestCase):
     def test_every_open_pull_request_that_closes_it_is_found(self) -> None:
