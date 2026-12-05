@@ -2,7 +2,7 @@
 // `make front-deadcode`). Four checks, each reported even when another fails:
 //   1. knip (`knip.ts`): files, exports and dependencies nothing uses;
 //   2. knip again, without the tests (`--production`): files, exports and
-//      dependencies only a test uses;
+//      dependencies only a test uses (both runs: `deadcode/runs.ts`);
 //   3. the tags knip skips an export for (`deadcode/keep.ts`): only the keep
 //      tag, with a reason, on an export one of those runs would report
 //      without it;
@@ -11,7 +11,8 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { judgeTags, reportedExports, taggedExports } from "./deadcode/keep";
+import { judgeTags, taggedExports } from "./deadcode/keep";
+import { KNIP_RUNS, keptExports } from "./deadcode/runs";
 
 const NAME = "check-deadcode";
 const FRONTEND = join(import.meta.dirname, "..");
@@ -23,55 +24,30 @@ const run = (command: string, args: string[]) =>
 // Tag hints are off: check 3 judges the `@keep` tags, reasons included.
 const KNIP_ARGS = ["--no-config-hints", "--no-tag-hints"];
 
-function knip(): boolean {
-  if (run(KNIP, KNIP_ARGS)) return true;
-  console.error(
-    "\nDelete what knip names: the file, the `export` (or the whole symbol, if nothing in" +
-      " its file uses it either), or the dependency (`bun remove <name>`). An export that" +
-      " stays on purpose says why on itself: `/** @keep <why> */`. A file a tool reaches" +
-      " that knip does not see is an entry in knip.ts, with the reason.\n",
-  );
+function knip({ flags, fix }: (typeof KNIP_RUNS)[number]): boolean {
+  if (run(KNIP, [...KNIP_ARGS, ...flags])) return true;
+  console.error(`\n${fix}\n`);
   return false;
-}
-
-function testOnly(): boolean {
-  if (run(KNIP, [...KNIP_ARGS, "--production"])) return true;
-  console.error(
-    "\nWhat knip names above, only a test uses: no app page, script or rule runs it, so" +
-      " its test proves nothing. Delete it with the test that exercises it, or use it" +
-      " where it was meant to be used. A dependency only a test imports moves to" +
-      " devDependencies. A file that exists to serve tests (a shared fixture) is a" +
-      " `!<file>!` line in knip.ts's project, with the reason.\n",
-  );
-  return false;
-}
-
-/** The exports one knip run (`extra` its flags) would report untagged. */
-function wouldReport(extra: string[]): Set<string> | string {
-  const knipRun = spawnSync(
-    KNIP,
-    [
-      ...["--no-config-hints", "--no-exit-code", "--reporter", "json"],
-      ...["--include", "exports,types", "--tags", "+keep", ...extra],
-    ],
-    { cwd: FRONTEND, encoding: "utf8" },
-  );
-  const reported = reportedExports(knipRun.stdout ?? "");
-  return typeof reported === "string"
-    ? `${reported}\n${knipRun.stderr ?? ""}`
-    : reported;
 }
 
 function tags(): boolean {
-  // Knip asked for the kept exports only, in both runs: those a run would
-  // report untagged, unused or used only by a test.
-  const excusing = new Set<string>();
-  for (const reported of [wouldReport([]), wouldReport(["--production"])]) {
-    if (typeof reported === "string") {
-      console.error(`${NAME}: ${reported}`);
-      return false;
-    }
-    reported.forEach((key) => excusing.add(key));
+  // Knip asked for the kept exports only: those a run would report untagged.
+  let stderr = "";
+  const excusing = keptExports(KNIP_RUNS, (flags) => {
+    const knipRun = spawnSync(
+      KNIP,
+      [
+        ...["--no-config-hints", "--no-exit-code", "--reporter", "json"],
+        ...["--include", "exports,types", "--tags", "+keep", ...flags],
+      ],
+      { cwd: FRONTEND, encoding: "utf8" },
+    );
+    stderr = knipRun.stderr ?? "";
+    return knipRun.stdout ?? "";
+  });
+  if (typeof excusing === "string") {
+    console.error(`${NAME}: ${excusing}\n${stderr}`);
+    return false;
   }
   // Every TypeScript file knip can read: tracked, or new and not ignored.
   const listed = spawnSync(
@@ -98,8 +74,7 @@ function tags(): boolean {
 }
 
 const results = [
-  knip(),
-  testOnly(),
+  ...KNIP_RUNS.map(knip),
   tags(),
   run("bun", ["scripts/check-i18n-keys.ts"]),
 ];

@@ -43,6 +43,8 @@ const files: Record<string, string> = {
   ].join("\n"),
   "eslint-rules/tester.ts": "export const createTester = (n: number) => n;\n",
   "src/components/ui/primitive.tsx": "export const Part = 1;\n",
+  // The house rules, which no eslint.config.ts here loads.
+  "eslint-rules/index.ts": "export default {};\n",
 };
 for (const [path, text] of Object.entries(files)) {
   mkdirSync(dirname(join(project, path)), { recursive: true });
@@ -75,7 +77,10 @@ const testOnly = knip(["--production"]);
 
 describe("knip.ts", () => {
   it("flags a file nothing imports and an export nothing imports", () => {
-    expect(unusedFiles).toEqual(["scripts/lib/orphan.ts"]);
+    expect(unusedFiles).toEqual([
+      "eslint-rules/index.ts",
+      "scripts/lib/orphan.ts",
+    ]);
     expect(unusedExports).toEqual(["scripts/lib/used.ts#dead"]);
   });
 
@@ -100,6 +105,8 @@ describe("knip.ts", () => {
   it("passes, without the tests, what a script uses and a test fixture knip.ts names", () => {
     expect(testOnly.exports).not.toContain("scripts/lib/used.ts#used");
     expect(testOnly.files).not.toContain("eslint-rules/tester.ts");
+    // Its entry, as the run drops eslint.config.ts; the other run reports it.
+    expect(testOnly.files).not.toContain("eslint-rules/index.ts");
     expect(testOnly.files).not.toContain("src/components/ui/primitive.tsx");
   });
 });
