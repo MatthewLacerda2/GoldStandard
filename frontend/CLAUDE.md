@@ -2,8 +2,8 @@
 
 React 19 + TanStack Router/Query + Tailwind, with a token-based design system
 enforced by ESLint. The root `CLAUDE.md` is the source of truth; this file is
-the frontend-local view. Gates live in `make/frontend.mk` (`make frontend`)
-and run identically in CI.
+the frontend-local view. Gates are the targets in `make/frontend.mk`, which the
+root `Makefile`'s `make frontend` runs, identically in CI.
 
 ## Data flow (pages never fetch)
 

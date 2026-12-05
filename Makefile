@@ -52,8 +52,10 @@ tools: docs-lint tools-lint
 	$(TOOLS_PYTHON) -m unittest discover --start-directory tools/tests --top-level-directory .
 	$(TOOLS_PYTHON) -m tools.markers
 	$(TOOLS_PYTHON) -m tools.layer_reads
+	$(TOOLS_PYTHON) -m tools.makefiles
 
 # Every make/*.mk, found from this file's own folder, so a run of this file
 # from another folder (make -f, as the merge driver's tests run setup) finds
-# them too.
+# them too; under make -f, a path with a space is not supported. Each must be
+# committed, and this file holds only check and what it runs (tools/makefiles.py).
 include $(dir $(lastword $(MAKEFILE_LIST)))make/*.mk

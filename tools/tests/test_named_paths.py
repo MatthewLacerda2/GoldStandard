@@ -192,6 +192,10 @@ class MakeTargets(unittest.TestCase):
         text = "make sure; `make PYTHON=x`; `cmake gone`; `make <target>`\n"
         self.assertEqual(found({"CLAUDE.md": text}), [])
 
+    def test_a_path_into_make_is_checked(self) -> None:
+        self.assertEqual(named({"CLAUDE.md": "See `make/gone.mk`.\n"}), ["make/gone.mk"])
+        self.assertEqual(found({"make/x.mk": "x:\n", "CLAUDE.md": "See `make/x.mk`.\n"}), [])
+
     def test_a_target_in_an_included_file_counts(self) -> None:
         files = {"make/x.mk": "made:\n", "CLAUDE.md": "`make made`, `make check`\n"}
         self.assertEqual(found(files), [])

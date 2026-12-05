@@ -129,7 +129,7 @@ frontend/   React 19 · Vite · TanStack Router/Query · Tailwind v4 · ShadCN �
 docker/     postgres (pgvector/pgvector:pg16)
 tools/      repository tooling: stdlib-only Python, linted and tested by `make tools`
 Makefile    the single task runner; CI invokes these targets
-make/       the Makefile's targets, one file per area, included by it
+make/       the Makefile's targets, one file per area, included by it (`tools/makefiles.py`)
 .githooks/  the pre-commit hook (`make pre-commit`), installed by `make setup`
 .gitattributes  the merge drivers `make setup` registers (`frontend/scripts/merge-driver.sh`)
 CLAUDE.md   the operating contract
