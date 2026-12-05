@@ -2,6 +2,7 @@ import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
 import betterTailwind from "eslint-plugin-better-tailwindcss";
+import eslintComments from "@eslint-community/eslint-plugin-eslint-comments";
 import local from "./eslint-rules/index";
 
 // Classes that are legitimately not Tailwind utilities (e.g. structural hooks),
@@ -31,6 +32,19 @@ export default tseslint.config(
   },
   js.configs.recommended,
   ...tseslint.configs.recommended,
+  // Every file ESLint lints: a directive comment that silences or reconfigures
+  // a rule says why, after ` -- `, as every other exception in the repository
+  // does (`eslint-disable-next-line <rule> -- <why>`). `eslint-enable` only
+  // restores rules, so it has nothing to explain.
+  {
+    plugins: { "@eslint-community/eslint-comments": eslintComments },
+    rules: {
+      "@eslint-community/eslint-comments/require-description": [
+        "error",
+        { ignore: ["eslint-enable"] },
+      ],
+    },
+  },
   // App + plugin source.
   {
     files: ["**/*.{ts,tsx}"],
