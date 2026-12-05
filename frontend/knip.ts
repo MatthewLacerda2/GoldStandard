@@ -11,17 +11,35 @@ import type { KnipConfig } from "knip";
 // does not list is reported), eslint (eslint.config.ts -> eslint-rules/),
 // vitest (every *.test.ts) and package.json's scripts. An entry file's own
 // exports are never reported; what it imports is followed.
+//
+// The gate runs knip twice. The second run, `knip --production`, starts only
+// from the entries and project files marked `!` here (and the app's own, which
+// the vite and router plugins mark), with the tests and the tools' config
+// files left out: what it reports is code only a test keeps alive, a path
+// nothing runs, whose test proves nothing.
 const config: KnipConfig = {
   entry: [
     // Run directly (`bun scripts/<name>.ts`), whether package.json names them
     // or not. Their helper modules in subfolders are judged like any other.
-    "scripts/*.ts",
+    "scripts/*.ts!",
+    // The house ESLint rules. eslint.config.ts imports them, but the
+    // production run drops every tool's config file, so it starts here.
+    "eslint-rules/index.ts!",
     // Vendored shadcn primitives keep their whole API, the parts nothing uses
     // yet included, and so do the dependencies they import (lucide-react):
     // the template ships the set a page composes from (frontend/CLAUDE.md,
     // never hand-roll a control), added with `bunx shadcn add` and never
     // trimmed, so the next page finds `<Select>` there rather than rolling one.
-    "src/components/ui/**",
+    "src/components/ui/**!",
+  ],
+  // Every source file, as knip's default has it; the production run leaves
+  // out the ones that exist to serve tests, which only tests import.
+  project: [
+    "**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}!",
+    // The RuleTester set-up every house rule's test shares.
+    "!eslint-rules/tester.ts!",
+    // The TypeScript program the contract gate's tests analyze.
+    "!scripts/contract/fixture-program.ts!",
   ],
   // An export used in its own file is alive; whether it needs `export` is a
   // style question, not dead code.
