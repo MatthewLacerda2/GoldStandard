@@ -50,6 +50,11 @@ MAIN_DEPTH = 20
 CODE_ROOT = Path(__file__).resolve().parents[2]
 
 
+class OldCode(talk.MachineDown):
+    """`main` changed the queue's own code since this process loaded it: running
+    again only helps once the checkout holds `main`'s."""
+
+
 @dataclass(frozen=True)
 class Code:
     """The queue's code as this process holds it: the commit its checkout stood
@@ -118,14 +123,21 @@ class Clone:
         older: only what `main` changed past their merge base counts."""
         if self.code is None or not self.code.files:
             return  # no files would diff the whole tree
-        since = f"{self.code.commit}...{UPSTREAM}"
+        loaded = self.code.commit
+        if not self.has(loaded):
+            raise talk.MachineDown(
+                f"{self.root} does not hold {loaded[:7]}, the commit the queue's code was "
+                f"loaded from ({CODE_ROOT}): run the queue from a checkout of this clone."
+            )
+        since = f"{loaded}...{UPSTREAM}"
         out = self.ask("diff", *PLAIN_DIFF, "--name-only", since, "--", *self.code.files)
         if changed := out.splitlines():
             names = ", ".join(f"`{path}`" for path in changed)
-            raise talk.MachineDown(
-                f"`{BASE}` changed the queue's own code since {self.code.commit[:7]}, "
-                f"which this run was loaded from ({names}): it would judge with the old. "
-                f"Bring {CODE_ROOT} up to `{BASE}` (`git pull`), then run it again."
+            raise OldCode(
+                f"`{BASE}` changed the queue's own code since {loaded[:7]}, which this run "
+                f"was loaded from ({names}): it would judge with the old. Bring {CODE_ROOT} "
+                f"up to `{UPSTREAM}`: `git pull` on `{BASE}`; on another branch, rebase it "
+                f"onto `{UPSTREAM}` (or run the queue from an up-to-date `{BASE}` checkout)."
             )
 
     def changed(self, head: str) -> list[str]:

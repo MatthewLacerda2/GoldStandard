@@ -50,7 +50,7 @@ What it guarantees, and where each guarantee lives:
   included, other than what a gate or an install rebuilds (`aftermath.py`).
 - **One queue per clone** (a lock), and a memory that outlives a watch
   (`state.py`).
-- **It judges with `main`'s rules, never older ones**: each fetch of `main`
+- **It judges with `main`'s version of its own code, never an older one**: each fetch of `main`
   stops the run when `main` changed a file of the queue's own code (every
   `tools/` module it imported) since the commit it was loaded from, its own
   merges included; it never pulls for itself (`repo.py`).

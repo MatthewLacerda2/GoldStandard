@@ -186,8 +186,8 @@ merges on its own.
 
 The exit status is the most urgent thing to read: 0 nothing to read, 1
 something was handed back, 3 GitHub, the network or the machine failed (run it
-again; when it says `main` changed the queue's own code, `git pull` the checkout
-first), 4 another queue holds this clone's lock, 5 the credentials were refused.
+again, once what its `stopped:` line names is fixed: when `main` changed the
+queue's own code, bring the checkout up to `origin/main` first), 4 another queue holds this clone's lock, 5 the credentials were refused.
 
 ## A red ready pull request stays ready
 

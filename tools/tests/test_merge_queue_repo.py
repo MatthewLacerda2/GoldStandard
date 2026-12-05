@@ -5,6 +5,8 @@ sets the config it means to test against."""
 
 from __future__ import annotations
 
+import contextlib
+import io
 import os
 import shutil
 import subprocess
@@ -15,6 +17,8 @@ from unittest import mock
 
 from tools import review_triggers
 from tools.merge_queue import aftermath, repo, talk
+from tools.tests.queue_world import FakeHub, make_queue
+from tools.tests.queue_world import pull_request as pr
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -153,6 +157,13 @@ class Clone(unittest.TestCase):
         self.assertEqual(review_triggers.querying(diff), ["backend/repo.py"])
         self.assertEqual(self.clone.changed(head), ["backend/repo.py"])
 
+    def test_a_clone_without_the_loaded_commit_says_so(self) -> None:
+        self.clone.code = repo.Code("1" * 40, ("tools/rule.py",))
+        with self.assertRaises(talk.MachineDown) as stop:
+            self.clone.fetch([])
+        self.assertNotIsInstance(stop.exception, repo.OldCode)
+        self.assertIn("does not hold 1111111", str(stop.exception))
+
     def test_a_main_that_changed_the_queues_code_stops_the_fetch(self) -> None:
         loaded = self.advance_main("tools/rule.py", "old rule\n")
         self.clone.code = repo.Code(loaded, ("tools/rule.py",))
@@ -160,10 +171,42 @@ class Clone(unittest.TestCase):
         self.advance_main("c.txt", "not the queue's\n")
         self.clone.fetch([])  # `main` moved, but not the queue's code
         self.advance_main("tools/rule.py", "new rule\n")  # say, the queue merged it
-        with self.assertRaises(talk.MachineDown) as stop:
+        with self.assertRaises(repo.OldCode) as stop:
             self.clone.fetch([])
         self.assertIn("`tools/rule.py`", str(stop.exception))
-        self.assertIn("git pull", str(stop.exception))
+        self.assertIn("rebase it onto `origin/main`", str(stop.exception))
+
+    def test_a_watch_that_merges_a_change_to_its_own_code_takes_no_more_passes(self) -> None:
+        loaded = self.advance_main("tools/rule.py", "old rule\n")
+        self.clone.code = repo.Code(loaded, ("tools/rule.py",))
+        own = self.branch("own", "tools/rule.py", "new rule\n")
+        other = self.branch("other", "b.txt", "new\n")
+        hub = FakeHub()
+        hub.pulls = {
+            1: pr(1, "2026-10-01", head=own, branch="own", labels=["queue"]),
+            2: pr(2, "2026-10-02", head=other, branch="other", labels=["queue"]),
+        }
+        hub.green(*hub.pulls.values())
+        hub.notes[1] = [("dev", f"## Independent review\nReviewed head: {own}\n")]
+        merge = hub.merge
+
+        def merged_into_main(number: int, sha: str) -> tuple[bool | None, str]:
+            if number == 1:
+                git(self.work, "push", "-q", "origin", f"{sha}:main")  # a fast-forward
+            hub.pulls[number]["state"] = "merged"
+            return merge(number, sha)
+
+        hub.merge = merged_into_main
+        queue = make_queue(hub, self.clone, watch=True)
+        queue.opts.watch_for = 0.05  # 3 s: without the hold, the watch ends on its own
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            mock.patch("tools.merge_queue.queue.IDLE_SECONDS", 0.1),
+            self.assertRaises(repo.OldCode) as stop,
+        ):
+            queue.watch()
+        self.assertEqual(hub.merges, [1])  # #2 was green too, and waits for the new code
+        self.assertIn("`tools/rule.py`", str(stop.exception))
 
     def test_a_checkout_ahead_of_main_or_changed_locally_is_not_older(self) -> None:
         self.advance_main("tools/rule.py", "old rule\n")
