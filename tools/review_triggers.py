@@ -22,10 +22,11 @@ a way [`QUERY`] does not name, a gate that starts reading a file not listed
 here) is still the orchestrator's to catch reading the diff: this is the floor
 under that judgement, not the whole of it.
 
-It also names the effort the review runs at ([`level`]), and takes
-`git diff --numstat` so it can count the lines:
+It also names the effort the review runs at ([`level`]). Pipe it the diff
+itself, so it sees the lines and the queries as the queue does:
 
-    git diff --numstat --no-renames origin/main...HEAD | python3.14 -m tools.review_triggers
+    git -c core.quotePath=false diff -U0 --no-renames origin/main...HEAD \\
+        | python3.14 -m tools.review_triggers
 """
 
 from __future__ import annotations
@@ -199,21 +200,26 @@ def level(found: list[str], paths: list[str], changed: int) -> str:
     return "medium" if frontend_only or changed < MEDIUM_UNDER_LINES else "high"
 
 
-def main(lines: list[str]) -> str:
-    """The triggers the changed files in `lines` hit, one per line, then the level.
+NOT_A_DIFF = (
+    "review-triggers: that is not a diff, so the lines and queries cannot be read. "
+    "Pipe `git -c core.quotePath=false diff -U0 --no-renames origin/main...HEAD`."
+)
 
-    Each line is a path, or a `git diff --numstat` line (added, removed, path).
-    """
-    paths, changed = [], 0
-    for line in filter(str.strip, lines):
-        *counted, path = line.rstrip("\n").split("\t")
-        paths.append(path.strip())
-        changed += sum(int(n) for n in counted if n.isdigit())
-    found = hits(paths)
+
+def main(diff: str) -> str:
+    """The triggers a unified diff (`git diff -U0`) hits, one per line, then the level."""
+    lines = diff.splitlines()
+    paths = [line.rsplit(" b/", 1)[-1] for line in lines if line.startswith("diff --git ")]
+    if diff.strip() and not paths:
+        raise SystemExit(NOT_A_DIFF)
+    body = [line for line in lines if not line.startswith(("+++ ", "--- "))]
+    added = sum(line.startswith("+") for line in body)
+    removed = sum(line.startswith("-") for line in body)
+    found = hits(paths, additions=added, queries=querying(diff))
     if not found:
         return "no trigger: the review is not required."
-    return "\n".join([*found, f"level: {level(found, paths, changed)}"])
+    return "\n".join([*found, f"level: {level(found, paths, added + removed)}"])
 
 
 if __name__ == "__main__":
-    print(main(sys.stdin.readlines()))
+    print(main(sys.stdin.read()))

@@ -114,19 +114,36 @@ class Level(unittest.TestCase):
         self.assertEqual(self.level(5, "frontend/src/lib/api/client.ts"), "high")
 
 
+def diff(path: str, added: int = 1, line: str = "x = 1") -> str:
+    """A `git diff -U0` of one file with `added` copies of `line` added."""
+    head = f"diff --git a/{path} b/{path}\n--- a/{path}\n+++ b/{path}\n@@ -0,0 +1 @@\n"
+    return head + f"+{line}\n" * added
+
+
 class CommandLine(unittest.TestCase):
     def test_it_prints_the_triggers_and_level_or_says_none(self) -> None:
         self.assertEqual(
-            review_triggers.main(["Makefile\n"]), "CI and the gates: Makefile\nlevel: medium"
+            review_triggers.main(diff("Makefile")), "CI and the gates: Makefile\nlevel: medium"
         )
-        self.assertIn("no trigger", review_triggers.main(["README.md\n"]))
+        self.assertIn("no trigger", review_triggers.main(diff("README.md")))
+        self.assertIn("no trigger", review_triggers.main(""))
 
-    def test_it_counts_the_lines_of_a_numstat(self) -> None:
-        lines = ["300\t200\tmake/tools.mk\n", "-\t-\ttools/logo.png\n"]
-        self.assertEqual(
-            review_triggers.main(lines),
-            "CI and the gates: make/tools.mk, tools/logo.png\nlevel: high",
-        )
+    def test_it_counts_the_changed_lines(self) -> None:
+        self.assertTrue(review_triggers.main(diff("Makefile", 450)).endswith("level: high"))
+
+    def test_a_query_outside_the_repositories_makes_it_high(self) -> None:
+        change = diff("Makefile") + diff("backend/services/item.py", line="session.execute(q)")
+        answer = review_triggers.main(change)
+        self.assertIn("database access: backend/services/item.py", answer)
+        self.assertTrue(answer.endswith("level: high"))
+
+    def test_a_large_change_is_a_refactor(self) -> None:
+        self.assertIn("refactor: 1001 lines", review_triggers.main(diff("README.md", 1001)))
+
+    def test_it_refuses_what_is_not_a_diff(self) -> None:
+        with self.assertRaises(SystemExit) as refused:
+            review_triggers.main("Makefile\n")
+        self.assertIn("not a diff", str(refused.exception))
 
 
 class AuthIsMutated(unittest.TestCase):
