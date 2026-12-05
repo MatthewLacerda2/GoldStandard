@@ -37,10 +37,11 @@ The root `tools/` folder is held to the same limits: `make tools` runs
 ## No promises in comments (`marker`, also `tools/house_lint.py`)
 
 A comment carrying `TODO`, `FIXME`, `XXX` or `HACK` as a whole upper-case word
-fails: do the work now, or file an issue and delete the comment. Strings are
-data and never trip it. The rare comment that must carry the word says why,
-inline: `# lint: allow(marker) <why>` in the comment on that line or on the
-line directly above it.
+fails: do the work now, or delete the comment (filing it only if it passes the
+bar, root `CLAUDE.md`, *Issues*). Strings are data and never trip it. The rare
+comment that must carry the word says why, inline:
+`# lint: allow(marker) <why>` in the comment on that line or on the line
+directly above it.
 
 ## Worked example
 

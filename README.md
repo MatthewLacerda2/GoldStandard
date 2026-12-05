@@ -96,7 +96,8 @@ routes/pages  →  lib/api/<domain>.ts  →  lib/api/client.ts (the one place au
   structural check only: what the fields inside a model must contain is yours
   to decide.
 - **No promises in comments:** a comment carrying `TODO`, `FIXME`, `XXX` or
-  `HACK` fails — do the work now, or file an issue and delete the comment.
+  `HACK` fails — do the work now, or delete the comment (filing it only if it
+  passes the bar, `CLAUDE.md`, *Issues*).
   `house_lint.py` reads the backend's Python, `local/no-marker-comment` the
   frontend's TypeScript, and `tools/markers.py` every other tracked file that
   takes comments (scripts, hooks, workflows, the `Makefile`, Dockerfiles,

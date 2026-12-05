@@ -101,8 +101,9 @@ workflows is a change here.
 3. **Mark it ready.** That is what starts CI.
 4. **Label it `queue`, once merging is approved.** `CLAUDE.md`, *Pull
    Requests*, says when: in a batch, starting the batch was the approval; in a
-   conversation, the user's word. Nobody waits to read the code. A pull request
-   the user said to leave alone is not labelled.
+   conversation, the user's word; a dependency-only update needs neither.
+   Nobody waits to read the code. A pull request the user said to leave alone
+   is not labelled.
 5. **The queue does the rest** (*Feeding the merge queue*, below): it waits for
    `CI ok` on the head, rebases a conflict, merges as soon as everything is
    green, deletes the branch and frees the worktree, and hands back what needs

@@ -46,22 +46,23 @@ these can be overridden by the user** (see the closing note).
   justifying itself, say so. Cutting what can't justify being kept, or can be
   absorbed into something else, is always ideal: remove it, unless that changes
   what the template teaches, in which case propose it.
-- **Take the initiative.** Don't wait to be told to improve the template. A
-  change that makes it better, or makes developing it better, and is a clear win
-  with no downside is **implemented, not proposed**: implementing now and
-  validating later beats waiting. The exception is **changing a decision** —
-  what this template teaches: a layer boundary, an API contract, the design
-  system's tokens, what a lint rule allows, a rule or convention in this file.
-  There you propose and the user decides, unless one option is a plain win-win,
-  which you take. **Making a description true or complete is never the
-  exception**: any README, comment, docstring, skill or `CLAUDE.md` that is
-  stale, or missing something that matters for developing or using the
-  template, is fixed on your own say-so, and so is a missing check for a
-  convention already written down (*A convention a machine can check*, in the
-  working agreement). That licence covers what is already decided, never
-  deciding something new: a convention that isn't in the file yet is a change
-  to it. Initiative still runs through the normal flow (a worktree branch, the
-  gates, a PR), and an issue carrying `planning` or `human` is never started.
+- **Take the initiative.** Don't wait to be told: **Claude proposes freely**
+  anything that makes the template or its development better, a rule here
+  included. **It waits for the user only when** a change goes against this
+  file, changing a **decision** (what the template teaches, an upgrade path
+  taken early, a layer boundary, a request or response shape, a route or token
+  name, what a lint rule allows, a rule here, stored data or how the user sees
+  it, a migration), or when several options are valid, none clearly wins, and
+  the choice is costly to undo. **Everything else Claude decides**, taste
+  included: it names the choice and why in the PR and goes on, and the user
+  overrules what they want to. **Making a description true or complete is
+  never a decision**: a README, comment, docstring, skill or `CLAUDE.md` that
+  is stale, or misses what matters for developing or using the template, is
+  fixed on your own say-so, and so is a missing check for a convention already
+  written down (*A convention a machine can check*). That licence never covers
+  deciding something new: a convention not yet in this file is a change to it.
+  Initiative still runs through the normal flow (a worktree branch, the gates,
+  a PR), and an issue carrying `planning` or `human` is never started.
 - **The template is generic.** Nothing in its code, docs or skills names the
   projects it came from or the incidents that led to a rule; the issue and the
   PR keep the story. A rule that seems to need its story to justify it is not
@@ -85,21 +86,19 @@ nobody to ask, so it says what problem it solves and what done looks like. Its
 plan may not survive contact with the code: let what you discover refine it,
 and never treat an incomplete or slightly-wrong issue as a reason to stop. When
 the work diverges, the **pull request is the source of truth** for what was
-done; if the gap matters later, reflect it back into the issue or file a new
-one.
+done; if the gap matters later, reflect it into the issue or file a new one.
 
-**File an issue only on a signal**: it has bitten or will bite, or leaving it
-costs more than fixing it now. A finding that is small or in the way is folded
-into the task at hand; one with no signal is dropped; any other is filed right
-away, not saved for the end, because a branch that grows to cover everything
-it noticed is one nobody can follow. If the user postpones something that must
-still happen, file it then and there.
-
-**A change that needs the user's approval is never folded in**: one that
-changes a decision (*Take the initiative*), changes how the user sees or
-understands their existing data, changes stored data, or needs a migration.
-**A bug or a documentation fix never needs it**: it is filed without
-`planning` and merged without waiting for one.
+**File only a problem someone hit**: the work, a test or a run ran into it (a
+wrong result, a capability the work needed), or Claude can name the input that
+reaches it as a **crash, data loss or a security hole**. Anything less (an edge
+nobody reaches, a test that could be stronger, a nit) is never an issue: a line
+in the PR, or dropped. A finding in the way is still folded into the task at
+hand; one that passes is filed right away, not saved for the end: a branch
+grown to cover all it noticed is one nobody can follow. What the user
+postpones is still filed, then and there. **A change that needs the user's
+approval is never folded in** (*Take the initiative* says which); **a bug or a
+documentation fix never needs it**, and is filed without `planning` and merged
+without waiting for one.
 
 **Labels.** `make labels` is the set, with each one's meaning; run it once in a
 repo made from this template — it also deletes GitHub's stock labels, which
@@ -119,11 +118,16 @@ overlap these (`enhancement` is `feat` under another name).
   is startable the moment it exists, including one filed a minute ago.
   **Claude settles the design instead of asking for a stage label**: it states
   the decisions with a recommendation each, the user answers, and the answers
-  go into the issue, filed startable. The exception Claude applies itself: a
-  finding made unattended that needs the user's approval is filed with
-  `planning` and raised at the next check-in. A half-formed ask the user
-  postpones gets it too: it is filed so it isn't lost, never so it gets built.
-  `human` is for what an agent cannot finish alone.
+  go into the issue, filed startable. `planning` also holds a half-formed ask
+  the user postpones (filed so it isn't lost, never so it gets built) and a
+  design still under discussion; `human`, what an agent cannot finish alone.
+- **The box**: what waits for the user (*Take the initiative*), met unattended,
+  is one comment in the open issue `Decisions for the user [YYYY-MM-DD]` (the
+  day it opened; `human`; first line `questions for the user, not work; never
+  started.`), never a body edit: `- [ ] <the question, in one sentence>`, then
+  what shows it, where it was found, and Claude's recommendation. No box open:
+  open one. Whoever reads an answer carries it out, says so under it, and
+  closes the box once all are answered. It is never a place to ask an opinion.
 - **`agent`** — on every issue Claude files without being asked. It only records
   who decided to file it; the issue is treated like any other.
 
@@ -131,10 +135,9 @@ overlap these (`enhancement` is `feat` under another name).
 `feat`; `documentation` never waits its turn.** A missing gate or tool and a
 missing boundary or contract both halt everything downstream, then what is
 broken, then the groundwork that makes the template more complete, then what is
-new. A bug in the development tooling itself — CI, the `Makefile` gates, the
-lint rules — ranks as `infrastructure` whatever its label, because while it
-stands every branch pays for it. Priority orders what gets **merged**, not what
-gets **worked**.
+new. A bug in the development tooling (CI, the `Makefile` gates, the lint
+rules) ranks as `infrastructure` whatever its label: while it stands, every
+branch pays. Priority orders what gets **merged**, not what gets **worked**.
 
 **The dependency graph is the plan.** Record how issues relate with GitHub's
 **Blocked by / Blocks** and **sub-issues**; there are no rigid batches. Split by
@@ -149,12 +152,11 @@ the user and tell them.
 
 **Three skills carry the working protocols** — `issue-batch`, `ci-merge` and
 `independent-review` (each depending on the next) — so this file can hold the
-reasoning and they can hold the steps. Each one names its own scope and when
-to reach for it; invoke them rather than reconstructing a procedure from memory,
-and name them when briefing a subagent. Where a rule here is stated in one line
-and a skill has ten, the line is the rule and the skill is how to keep it; where
-they disagree, this file wins and the skill is wrong — fix it in the change that
-finds it.
+reasoning and they can hold the steps. Each names its scope and when to reach
+for it; invoke them rather than rebuilding a procedure from memory, and name
+them when briefing a subagent. Where a rule here is stated in one line and a
+skill has ten, the line is the rule and the skill is how to keep it; where they
+disagree, this file wins: fix the skill in the change that finds it.
 
 **Three agents are the roles those skills dispatch** — `coder`, `reviewer` and
 `merge-fixer` (`.claude/agents/`). Each holds its role's standing rules, so a
@@ -189,14 +191,15 @@ to ask for a review.
   - **In a conversation**, the conversation is usually about one theme, and its
     PR is where that theme lands. Keep the PR open while the user is still adding
     to it; when they seem done, offer the merge, and merge on their word.
+  - **A PR that only updates dependencies** (Dependabot's, or a package,
+    library or tool version) is approved to merge once CI is green, no asking.
   - Either way, once merging is approved carry it through without pausing: label
     the PR `queue`, and the merge queue (`make queue`, `ci-merge`) merges it as
     soon as CI is green. If it hands the PR back, fix forward or report. A PR
     the user said to leave alone waits for them.
 - **"Do" / "resolve" / "work" an issue** means the full chain by default, no
   asking between steps: assign the user, create the worktree, implement, run the
-  gates, push, and open a ready-for-review PR — assigned to them, closing the
-  issue.
+  gates, push, and open a ready-for-review PR assigned to them, closing it.
 - **If you can't finish** (environment failure, gates that won't pass, a spec
   gap), don't go silent: push what you have, open the PR as a **draft**, comment
   the bottleneck, and tag the user.
@@ -204,15 +207,13 @@ to ask for a review.
   merges** — database access, the API contract, auth, a refactor, CI and the
   gates. The `independent-review` skill keeps the reviewer unbiased; run it on
   request for any PR, batch or not.
-- **Decisions are written down, never waited on.** A judgement call the issue
-  left open is yours to take when something points the way — a rule in this
-  file, a convention the codebase already follows (the worked `items` example
-  first), or a run of past decisions in the same direction. Take it and record
-  it, with its reason, in the PR. A decision with none of those behind it goes
-  back to the user, and the PR is a draft that names it. A check only a human
+- **Decisions are written down, never waited on.** A call the issue left open is
+  yours unless *Take the initiative* keeps it for the user (then the PR is a
+  draft that names it, and unattended it goes in the box): follow what points
+  the way (a rule here, the worked `items` example first, a run of past
+  decisions) and record it, with its reason, in the PR. A check only a human
   can do (the page in a real browser, how it looks) never keeps a PR a draft:
-  its checklist goes in the PR for the user to run later, and a failure found
-  then is a bug. What stays the user's call is listed in *Take the initiative*.
+  its checklist goes in the PR for later, and a failure found then is a bug.
 
 ## Working agreement
 

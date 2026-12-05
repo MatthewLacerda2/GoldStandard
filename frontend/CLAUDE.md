@@ -47,8 +47,9 @@ container — `{t("items.heading")}` and `{item.name}` alike — are untouched.
 ## No promises in comments (an ESLint error too)
 
 `local/no-marker-comment` fails a comment carrying `TODO`, `FIXME`, `XXX` or
-`HACK` as a whole upper-case word: do the work now, or file an issue and delete
-the comment. Strings are data and never trip it. The rare comment that must
+`HACK` as a whole upper-case word: do the work now, or delete the comment
+(filing it only if it passes the bar, root `CLAUDE.md`, _Issues_). Strings are
+data and never trip it. The rare comment that must
 carry the word says why, inline: `// lint: allow(marker) <why>` in the comment
 on that line or on the line directly above it — the same spelling the
 backend's `house_lint.py` reads. ESLint's own inline comments

@@ -231,28 +231,19 @@ resolution that did more than keep both sides owes the review a look first
 
 ## When to hand back to the user
 
-- ≈3 attempts at the same failure.
-- **A decision that is genuinely theirs.** This repo's reader is a developer, so
-  hand back the engineering call rather than a simplified version of it — name the
-  options and what each costs. The ones that are always theirs: a change to a
-  request or response shape, a route or token name people will type, a layer
-  boundary, what a lint rule allows, and anything that moves what the
-  **template teaches** — an upgrade path taken early, a convention the
-  downstream reader will inherit — or changes stored data, how the user sees
-  their existing data, or needs a migration (`CLAUDE.md`, *Issues*). A check
-  for a convention already written down is not on this list.
+- **A decision that waits for the user** (`CLAUDE.md`, *Take the initiative*,
+  says which). A check for a convention already written down is not one.
 - The mechanics, per `CLAUDE.md`: push what you have, leave the pull request
   **draft**, comment the bottleneck, tag the user, and stop. Do not thrash.
 
-Working unattended, a question that only blocks *one* issue is a comment on that
-issue and a move to the next — not a night spent idling. A question that blocks the
-batch is a hand-back.
+Working unattended, the question goes in the box (`CLAUDE.md`, *Issues*, the
+stage labels), with its recommendation, and the batch moves to the next issue;
+only a question that blocks the whole batch stops it. Two sessions may each
+open a box: the later moves its questions to the earlier and closes its own.
 
-**Everything else is decided, written down, and not waited on.** A judgement call
-the issue left open — and that is not on the list above — takes the default the
-issue, `CLAUDE.md` or the worked `items` example points to; the pull request says
-what was chosen and why. **A human check is never a hold either.** Some proof only
-a person can give: the page in a real browser, how it looks, a flow clicked
+**Everything else is decided, written down, and not waited on** (`CLAUDE.md`,
+*Decisions are written down*). **A human check is never a hold either.** Some
+proof only a person can give: the page in a real browser, how it looks, a flow clicked
 through. Agents do not start the app (`CLAUDE.md`, *Server-start guardrails*), so
 put the check in the pull request as a `- [ ]` checklist under `## For a human`
 for the user to run later, and carry on. If it turns out broken, that is a bug to
@@ -275,21 +266,21 @@ developer's*). So every lesson ends as exactly one of:
 - **tracked** — an issue with the evidence (run ids, pull request numbers, the
   failing output) and a proposed fix, never just the symptom.
 
-A note with no signal — it has not bitten, will not, and costs nothing left
-alone — is not a lesson, and is dropped (`CLAUDE.md`, *File an issue only on a
-signal*).
+A note that does not pass the filing bar (`CLAUDE.md`, *Issues*: only a
+problem someone hit) is not a lesson: a line in the pull request, or dropped. A
+lesson that cost the running batch time was hit, so it passes.
 
 **Mid-batch, fix what blocks or bites twice.** When a lesson costs the running
 batch time — a gate that misleads, a brief that makes every agent re-solve the same
 trap — fix it now. It is infrastructure, so it outranks whatever was next.
 Correcting a stale description — a skill, a `CLAUDE.md`, a README — is part of
 that and needs no one's approval; changing a **rule** is changing a decision,
-which needs the user's approval, so it is filed with `planning` and raised at the
-next check-in (`CLAUDE.md`, *Issues*, the stage labels).
+which waits for the user, so it is a question in the box (`CLAUDE.md`, *Issues*,
+the stage labels).
 
 **Otherwise, file it and keep going.** File an agent's "follow-up, not in this
 pull request" notes and a pull request's open decisions the moment you read them,
-not at the end — each one that carries a signal; the rest are dropped. Every
+not at the end — each one that passes the filing bar; the rest are dropped. Every
 issue you file on your own carries `agent`.
 
 **At the end, run a retro before reporting back:**
@@ -299,7 +290,7 @@ issue you file on your own carries `agent`.
    question the user would otherwise have to: what would have made this batch
    faster, or less work? Each answer is a lesson like the rest.
 2. Map each one to fixed, enforced, documented or tracked. Anything unmapped
-   that carries a signal gets an issue now.
+   that passes the filing bar gets an issue now.
 3. **Refresh the unstarted issues whose ground moved.** Add a short *Context
    update* comment to the issues next in line: what merged that they build on, and
    what changed under them. Re-scope or close any the batch made moot. Never touch
@@ -314,8 +305,9 @@ usually overnight — and the transcript is, if anything, notes for Claude itsel
 
 **The report opens with what is left for the user to do.** `make checks
 SINCE=<when the batch started>` prints every human check still unticked in what
-merged, ready to paste, then the open issues carrying both `planning` and
-`human`, put to the user as a question: which label stays.
+merged, ready to paste, then the open box's unticked questions, then the open
+issues carrying both `planning` and `human`, put to the user as a question:
+which label stays.
 
 **When things go well, say what the result was.** When things did not go as one
 would expect, say what the surprise was. That does not necessarily mean things went
