@@ -127,8 +127,8 @@ front-lint:
 
 # Files, exports and dependencies nothing uses, or only tests use (knip,
 # knip.ts, run with and without the tests), locale keys nothing reads, and
-# keys the code asks for that a locale lacks (scripts/check-deadcode.ts runs
-# every part).
+# keys the code or another locale has that a locale lacks
+# (scripts/check-deadcode.ts runs every part).
 front-deadcode:
 	cd frontend && $(BUN) run deadcode
 

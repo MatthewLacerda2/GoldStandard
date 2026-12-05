@@ -1,8 +1,8 @@
 // @vitest-environment node
 // `check-i18n-keys.ts` itself, run over a small project: a copy of the script
 // and its helpers beside a fixture `src/`, as the script finds its tree from
-// where it lives. This pins that the gate reads both directions, reports both
-// when both fail, and exits red.
+// where it lives. This pins that the gate reads every direction, reports each
+// when more than one fails, and exits red.
 import { spawnSync } from "node:child_process";
 import {
   cpSync,
@@ -64,6 +64,8 @@ describe("check-i18n-keys.ts", { timeout: GIT_SPAWN_TIMEOUT_MS }, () => {
       "page.added (asked for in page.tsx) is missing from pt.json",
     );
     expect(stderr).not.toContain("en.json");
+    // Said once: the parity check leaves to this one a key the code asks for.
+    expect(stderr).not.toContain("page.added is missing");
   });
 
   it("reports an unread key and a missing key together", () => {
@@ -78,11 +80,44 @@ describe("check-i18n-keys.ts", { timeout: GIT_SPAWN_TIMEOUT_MS }, () => {
     );
   });
 
-  it("passes when every locale has every key asked for, and each is read", () => {
-    const tree = { page: { title: "T", count_one: "1", count_other: "n" } };
+  it("fails a key one locale lacks that the code reaches through a template head", () => {
     const { status, stderr } = gate({
-      "src/i18n/locales/en.json": locale(tree),
-      "src/i18n/locales/pt.json": locale(tree),
+      "src/i18n/locales/en.json": locale({
+        page: { cols: { name: "N", status: "S" } },
+      }),
+      "src/i18n/locales/pt.json": locale({ page: { cols: { name: "N" } } }),
+      "src/page.tsx": "t(`page.cols.${column}`);",
+    });
+    expect(status).toBe(1);
+    expect(stderr).toContain("page.cols.status is missing from pt.json");
+    expect(stderr).not.toContain("en.json");
+  });
+
+  it("says once a gap another check names: under a head asked for, or a key read nowhere", () => {
+    const { status, stderr } = gate({
+      "src/i18n/locales/en.json": locale({
+        page: { cols: { name: "N" }, kinds: { a: "A", b: "B" }, gone: "G" },
+      }),
+      "src/i18n/locales/pt.json": locale({ page: { kinds: { a: "A" } } }),
+      "src/page.tsx": "t(`page.cols.${column}`); t(`page.kinds.${kind}`);",
+    });
+    expect(status).toBe(1);
+    expect(stderr).toContain(
+      "a key under page.cols.… (asked for in page.tsx) is missing from pt.json",
+    );
+    expect(stderr).toContain("page.gone (en.json) is read nowhere");
+    // The control: a gap only parity sees is still said.
+    expect(stderr).toContain("page.kinds.b is missing from pt.json");
+    expect(stderr).not.toContain("page.cols.name is missing");
+    expect(stderr).not.toContain("page.gone is missing");
+  });
+
+  it("passes when every locale has every key asked for, and each is read", () => {
+    const en = { page: { title: "T", count_one: "1", count_other: "n" } };
+    const pt = { page: { ...en.page, count_many: "m" } };
+    const { status, stderr } = gate({
+      "src/i18n/locales/en.json": locale(en),
+      "src/i18n/locales/pt.json": locale(pt),
       "src/page.tsx": `t("page.title"); t("page.count", { count });`,
     });
     expect(stderr).toBe("");

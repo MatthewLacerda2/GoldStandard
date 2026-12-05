@@ -53,8 +53,8 @@ export interface Unused {
 
 /** The suffix i18next adds to a key for a count (`_one`, `_other`, ...;
  *  `_ordinal_one` with `ordinal: true`): every CLDR category, so it holds for
- *  any language a locale is added in. */
-const PLURAL_SUFFIX = /_(?:ordinal_)?(?:zero|one|two|few|many|other)$/;
+ *  any language a locale is added in. Captures `ordinal_`, then the category. */
+export const PLURAL_SUFFIX = /_(ordinal_)?(zero|one|two|few|many|other)$/;
 /** i18next's default namespace, the only one `src/i18n/index.ts` registers:
  *  `t("translation:a.b")` is `t("a.b")`. */
 const NAMESPACE = "translation:";
@@ -87,7 +87,8 @@ export function leafKeys(tree: unknown, prefix = ""): string[] {
 }
 
 /** Calls `visit` on every node of every source's syntax tree, with the
- *  file's name. Comments are not nodes, so nothing in one is seen. */
+ *  file's name; each node knows its parent. Comments are not nodes, so
+ *  nothing in one is seen. */
 export function walk(
   sources: Source[],
   visit: (node: ts.Node, file: string) => void,
@@ -97,7 +98,7 @@ export function walk(
       visit(node, file);
       ts.forEachChild(node, down);
     };
-    down(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, false));
+    down(ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true));
   }
 }
 
