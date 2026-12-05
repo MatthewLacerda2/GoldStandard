@@ -31,7 +31,8 @@ def test_a_postgres_url_ends_on_the_async_driver(url):
 
 
 def test_a_neon_url_reaches_asyncpg_under_its_names():
-    """Neon's default URL: libpq's keys, none of which ``asyncpg.connect()`` takes."""
+    """A Neon URL with ``channel_binding`` relaxed to ``prefer`` (its default,
+    ``require``, is refused): libpq's keys, none of which ``asyncpg.connect()`` takes."""
     url = "postgresql://u:p@ep-x.neon.tech/app?sslmode=require&channel_binding=prefer"
     target = database.database_target(f"{url}&connect_timeout=10&application_name=web")
     result = make_url(target.url)
@@ -41,7 +42,7 @@ def test_a_neon_url_reaches_asyncpg_under_its_names():
 
 
 @pytest.mark.parametrize("seconds, timeout", [("1", 1), ("0", None), ("-5", None)])
-def test_connect_timeout_keeps_libpqs_meaning(seconds, timeout):
+def test_connect_timeout_becomes_timeout_and_zero_or_less_waits_forever(seconds, timeout):
     """Zero or less waits forever in libpq; asyncpg's ``timeout=0`` would never wait."""
     target = database.database_target(f"postgres://u:p@db/app?connect_timeout={seconds}")
     assert target.connect_args == {"timeout": timeout}
@@ -102,18 +103,20 @@ def test_keys_asyncpg_takes_pass_through():
     assert make_url(target.url) == url and target.connect_args == {}
 
 
-@pytest.mark.parametrize("key", ["connect_timeout", "application_name", "sslmode"])
+@pytest.mark.parametrize("key", ["connect_timeout", "application_name", "sslmode", "port"])
 def test_a_key_set_twice_is_refused_by_name(key):
     """Both values would reach asyncpg together, as a pair it cannot read."""
     with pytest.raises(ValueError, match=f"`{key}` more than once"):
         database.normalize_database_url(f"postgres://u:p@db/app?{key}=1&{key}=2")
 
 
-def test_a_multi_host_url_passes_through():
-    """asyncpg's one form that repeats a key: a primary and its standbys."""
-    url = make_url("postgresql+asyncpg://u:p@/app?host=a:5432&host=b:5432&port=1&port=2")
+@pytest.mark.parametrize("query", ["host=a:5432&host=b:5432", "host=a,b&port=1,2"])
+def test_a_multi_host_url_passes_through(query):
+    """SQLAlchemy's two forms for a primary and its standbys; the first repeats ``host``."""
+    url = make_url(f"postgresql+asyncpg://u:p@/app?{query}")
     target = database.database_target(url.render_as_string(hide_password=False))
     assert make_url(target.url) == url and target.connect_args == {}
+    url.get_dialect()().create_connect_args(url)  # one SQLAlchemy connects with
 
 
 @pytest.mark.parametrize(
@@ -140,8 +143,10 @@ def test_a_url_naming_another_driver_is_left_alone(url):
 
 async def test_a_neon_style_url_connects(engine):
     """What the host adds reaches the server, not ``asyncpg.connect()`` as a ``TypeError``."""
-    query = {"sslmode": "disable", "channel_binding": "prefer", "connect_timeout": "10"}
+    query = dict(engine.url.query) | {"channel_binding": "prefer", "connect_timeout": "10"}
     query |= {"application_name": "gs", "statement_cache_size": "0"}
+    if "ssl" not in query:  # the test server's own TLS setting wins
+        query["sslmode"] = "disable"
     raw = engine.url.set(drivername="postgresql", query=query)
     url, connect_args = database.database_target(raw.render_as_string(hide_password=False))
     neon = create_async_engine(url, connect_args=connect_args, poolclass=NullPool)

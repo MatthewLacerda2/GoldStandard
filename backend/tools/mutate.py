@@ -158,13 +158,14 @@ def _admin_args() -> dict:
 
 
 # Postgres down or refusing us, or settings that do not load: a URL SQLAlchemy
-# cannot read (`ArgumentError`), another driver's (`ValueError`), or a query
-# parameter `asyncpg.connect` refuses or mistypes (`TypeError`). mutmut has
-# failed on it too (or will), and says so.
+# cannot read (`ArgumentError`), or one `normalize_database_url` refuses, another
+# driver's included (`ValueError`). Every query key that reaches `asyncpg.connect`
+# is one it takes as text, so a bad value fails there as a `ValueError` or an
+# `InterfaceError`, never a `TypeError`. mutmut has failed on it too (or will),
+# and says so.
 _UNREACHABLE = (
     OSError,
     ValueError,
-    TypeError,
     ArgumentError,
     asyncpg.PostgresError,
     asyncpg.InterfaceError,

@@ -51,7 +51,8 @@ def _count(value: str) -> int:
 
 def _libpq_seconds(value: str) -> int | None:
     """libpq's `connect_timeout`: whole seconds, where zero or less waits forever
-    (asyncpg's `None`)."""
+    (asyncpg's `None`). libpq gives it to each host in turn and asyncpg to the
+    whole attempt, which is the same for a URL with one host."""
     seconds = int(value)
     return seconds if seconds > 0 else None
 
@@ -76,8 +77,10 @@ _RENAMED: dict[str, tuple[str, Callable[[str], Any] | None]] = {
     "connect_timeout": ("timeout", _libpq_seconds),
 }
 
-# Keys a URL may repeat: asyncpg's multi-host form, `?host=a:5432&host=b:5432`.
-_REPEATABLE = frozenset({"host", "port"})
+# The key a URL may repeat: SQLAlchemy's multi-host form, `?host=a:5432&host=b:5432`.
+# Its other form, `?host=a,b&port=5432,5433`, repeats nothing, and SQLAlchemy
+# refuses a repeated `port` beside either.
+_REPEATABLE = frozenset({"host"})
 
 # Any number: advisory locks belong to one database, and this is the only one taken.
 _BOOTSTRAP_LOCK = 4_242_001
@@ -104,7 +107,7 @@ def database_target(url: str) -> DatabaseTarget:
     `connect_timeout` becomes `timeout`, `application_name` a server setting,
     and a `channel_binding` that only prefers it is dropped. asyncpg's own
     numeric keys are converted. A key set twice (but for the multi-host
-    `host` and `port`), a number out of range and any other key are refused
+    `host`), a number out of range and any other key are refused
     here, naming the key, rather than failing the first connection.
     """
     for scheme in ("postgresql://", "postgres://"):
