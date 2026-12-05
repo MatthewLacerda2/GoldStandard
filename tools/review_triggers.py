@@ -37,6 +37,7 @@ import sys
 
 from tools.ci_paths import counts
 
+GATES = "CI and the gates"
 TRIGGERS: dict[str, tuple[str, ...]] = {
     "database access": (
         "backend/repositories/**",
@@ -64,7 +65,7 @@ TRIGGERS: dict[str, tuple[str, ...]] = {
     # The workflows, the protection on `main`, the task runner, the repository
     # tools (`make tools` is a gate, and the CI path list lives there), the
     # hooks, and the lint and test config each layer's gates run.
-    "CI and the gates": (
+    GATES: (
         ".github/workflows/**",
         ".github/rulesets/**",
         "Makefile",
@@ -169,7 +170,7 @@ def hits(
         touched = sorted(p for p in paths if counts(patterns, p))
         if trigger == "database access":
             touched = sorted({*touched, *queries})
-        if trigger == "CI and the gates":
+        if trigger == GATES:
             touched = sorted({*touched, *(g for g in gates if g in paths)})
         if touched:
             more = f" (+{len(touched) - 3} more)" if len(touched) > 3 else ""
@@ -182,8 +183,9 @@ def hits(
 
 
 # A review is cheaper at `medium`, and loses little there when the change is
-# small, or lives wholly in the frontend, and touches neither the database nor
-# auth: the two places a missed bug leaks one user's data to another.
+# small and touches neither the database nor auth: the two places a missed bug
+# leaks one user's data to another. Frontend app code is `medium` at any size;
+# the frontend's gate code keeps the size limit, like every other gate.
 MEDIUM_UNDER_LINES = 450
 ALWAYS_HIGH = ("database access", "auth")
 FRONTEND = "frontend/"
@@ -194,10 +196,11 @@ def level(found: list[str], paths: list[str], changed: int) -> str:
 
     `found` is what [`hits`] returned; `changed` the lines added and removed.
     """
-    if any(hit.split(":")[0] in ALWAYS_HIGH for hit in found):
+    hit = {line.split(":")[0] for line in found}
+    if hit & set(ALWAYS_HIGH):
         return "high"
-    frontend_only = bool(paths) and all(p.startswith(FRONTEND) for p in paths)
-    return "medium" if frontend_only or changed < MEDIUM_UNDER_LINES else "high"
+    frontend_app = all(p.startswith(FRONTEND) for p in paths) and GATES not in hit
+    return "medium" if frontend_app or changed < MEDIUM_UNDER_LINES else "high"
 
 
 NOT_A_DIFF = (

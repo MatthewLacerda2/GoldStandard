@@ -106,9 +106,14 @@ class Level(unittest.TestCase):
         self.assertEqual(self.level(5, "backend/repositories/item.py"), "high")
         self.assertEqual(self.level(5, "backend/utils/security.py"), "high")
 
-    def test_a_frontend_only_change_is_medium_however_large(self) -> None:
+    def test_frontend_app_code_is_medium_however_large(self) -> None:
         self.assertEqual(self.level(2000, "frontend/src/lib/schemas/item.ts"), "medium")
-        self.assertEqual(self.level(2000, "frontend/eslint.config.ts", "Makefile"), "high")
+        self.assertEqual(self.level(2000, "frontend/src/lib/schemas/item.ts", "Makefile"), "high")
+
+    def test_frontend_gate_code_keeps_the_size_limit(self) -> None:
+        self.assertEqual(self.level(449, "frontend/scripts/contract/check.ts"), "medium")
+        self.assertEqual(self.level(450, "frontend/scripts/contract/check.ts"), "high")
+        self.assertEqual(self.level(450, "frontend/eslint-rules/no-raw.ts"), "high")
 
     def test_auth_in_the_frontend_is_still_high(self) -> None:
         self.assertEqual(self.level(5, "frontend/src/lib/api/client.ts"), "high")
