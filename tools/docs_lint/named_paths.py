@@ -219,10 +219,12 @@ def _missing(doc: Doc) -> list[tuple[int, str]]:
 
 
 def _allowed(doc: Doc, index: int) -> bool:
-    """Whether line `index` is excused: by an allow in a comment, or by one
-    written in a docstring on the line or the one just above it."""
-    in_docstring = (doc.docstrings.get(at, "") for at in (index, index - 1))
-    return allowed_line(doc, index, RULE) or any(grants(text, RULE) for text in in_docstring)
+    """Whether line `index` is excused: by an allow in a comment, or, on a
+    docstring's line, by one written in a docstring on it or just above it."""
+    if allowed_line(doc, index, RULE):
+        return True
+    near = (doc.docstrings.get(at, "") for at in (index, index - 1))
+    return index in doc.docstrings and any(grants(text, RULE) for text in near)
 
 
 def check(doc: Doc) -> list[Violation]:

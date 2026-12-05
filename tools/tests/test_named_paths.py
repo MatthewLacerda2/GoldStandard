@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import warnings
 from pathlib import Path
 from unittest import mock
 
@@ -221,10 +222,30 @@ class Docstrings(unittest.TestCase):
     def test_a_file_that_is_not_python_has_no_docstrings(self) -> None:
         self.assertEqual(found({"tools/x.py": f'"""See {GONE}."""\ndef (\n'}), [])
 
+    def test_lines_are_counted_as_the_file_breaks_them(self) -> None:
+        texts = (f'(\n"""See {GONE}."""\n)\n', f'"""a\x0cb\u2028c\n{GONE}\n"""\n')
+        for text in texts:
+            with self.subTest(text=text):
+                self.assertEqual(found({"tools/x.py": text}), [("tools/x.py", 2)])
+
+    def test_a_bad_escape_warns_nobody(self) -> None:
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            self.assertEqual(found({"tools/x.py": 'x = "\\d"\n'}), [])
+        self.assertEqual(caught, [])
+
+    def test_a_make_target_in_a_docstring_is_read(self) -> None:
+        self.assertEqual(named({"tools/x.py": '"""Run `make check`, then `make gone`."""\n'}),
+                         ["make gone"])  # fmt: skip
+
     def test_an_allow_in_the_docstring_excuses_its_line_and_the_next(self) -> None:
         allow = "lint: allow(named-path) a project made from it adds it"
-        text = f'"""Summary.\n\n{allow}:\n{GONE}.\n\n{GONE}.\n"""\n'
+        text = f'"""Summary.\n\n{GONE} {allow}\n{GONE}.\n\n{GONE}.\n"""\n'
         self.assertEqual(found({"tools/x.py": text}), [("tools/x.py", 6)])
+
+    def test_a_docstring_allow_does_not_reach_a_comment_below_it(self) -> None:
+        text = f'def f() -> None:\n    """lint: allow(named-path) a reason"""\n    # {GONE}\n'
+        self.assertEqual(found({"tools/x.py": text}), [("tools/x.py", 3)])
 
 
 class Allows(unittest.TestCase):

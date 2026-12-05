@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import re
 import tokenize
+import warnings
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import cached_property
@@ -160,7 +161,9 @@ class Doc:
         if self.path.suffix != ".py":
             return {}
         try:
-            tree = ast.parse(self.text)
+            with warnings.catch_warnings():  # a bad escape is ruff's to name, with its file
+                warnings.simplefilter("ignore")
+                tree = ast.parse(self.text)
         except SyntaxError, ValueError:
             return {}
         found: dict[int, str] = {}
@@ -171,9 +174,11 @@ class Doc:
             if not isinstance(first, ast.Expr) or not isinstance(first.value, ast.Constant):
                 continue
             if isinstance(first.value.value, str):
+                # Split on "\n" alone: a form feed or a Unicode separator in it
+                # is not a line break, so it must not shift the lines after it.
                 source = ast.get_source_segment(self.text, first.value) or ""
-                for at, line in enumerate(source.splitlines()):
-                    found[first.lineno - 1 + at] = line
+                for at, line in enumerate(source.split("\n")):
+                    found[first.value.lineno - 1 + at] = line
         return found
 
 
