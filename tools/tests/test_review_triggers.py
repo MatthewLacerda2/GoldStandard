@@ -93,13 +93,40 @@ class TheSkill(unittest.TestCase):
         self.assertIn("tools/review_triggers.py", SKILL.read_text())
 
 
+class Level(unittest.TestCase):
+    def level(self, changed: int, *paths: str) -> str:
+        found = review_triggers.hits(list(paths))
+        return review_triggers.level(found, list(paths), changed)
+
+    def test_a_small_change_is_medium_and_a_large_one_high(self) -> None:
+        self.assertEqual(self.level(449, "Makefile"), "medium")
+        self.assertEqual(self.level(450, "Makefile"), "high")
+
+    def test_the_database_and_auth_are_high_however_small(self) -> None:
+        self.assertEqual(self.level(5, "backend/repositories/item.py"), "high")
+        self.assertEqual(self.level(5, "backend/utils/security.py"), "high")
+
+    def test_a_frontend_only_change_is_medium_however_large(self) -> None:
+        self.assertEqual(self.level(2000, "frontend/src/lib/schemas/item.ts"), "medium")
+        self.assertEqual(self.level(2000, "frontend/eslint.config.ts", "Makefile"), "high")
+
+    def test_auth_in_the_frontend_is_still_high(self) -> None:
+        self.assertEqual(self.level(5, "frontend/src/lib/api/client.ts"), "high")
+
+
 class CommandLine(unittest.TestCase):
-    def test_it_prints_the_triggers_or_says_none(self) -> None:
-        self.assertEqual(review_triggers.main(["Makefile\n"]), "CI and the gates: Makefile")
+    def test_it_prints_the_triggers_and_level_or_says_none(self) -> None:
         self.assertEqual(
-            review_triggers.main(["make/tools.mk\n"]), "CI and the gates: make/tools.mk"
+            review_triggers.main(["Makefile\n"]), "CI and the gates: Makefile\nlevel: medium"
         )
         self.assertIn("no trigger", review_triggers.main(["README.md\n"]))
+
+    def test_it_counts_the_lines_of_a_numstat(self) -> None:
+        lines = ["300\t200\tmake/tools.mk\n", "-\t-\ttools/logo.png\n"]
+        self.assertEqual(
+            review_triggers.main(lines),
+            "CI and the gates: make/tools.mk, tools/logo.png\nlevel: high",
+        )
 
 
 class AuthIsMutated(unittest.TestCase):

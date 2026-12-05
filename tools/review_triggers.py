@@ -22,7 +22,10 @@ a way [`QUERY`] does not name, a gate that starts reading a file not listed
 here) is still the orchestrator's to catch reading the diff: this is the floor
 under that judgement, not the whole of it.
 
-    git diff --name-only origin/main...HEAD | python3.14 -m tools.review_triggers
+It also names the effort the review runs at ([`level`]), and takes
+`git diff --numstat` so it can count the lines:
+
+    git diff --numstat --no-renames origin/main...HEAD | python3.14 -m tools.review_triggers
 """
 
 from __future__ import annotations
@@ -177,11 +180,39 @@ def hits(
     return found
 
 
+# A review is cheaper at `medium`, and loses little there when the change is
+# small, or lives wholly in the frontend, and touches neither the database nor
+# auth: the two places a missed bug leaks one user's data to another.
+MEDIUM_UNDER_LINES = 450
+ALWAYS_HIGH = ("database access", "auth")
+FRONTEND = "frontend/"
+
+
+def level(found: list[str], paths: list[str], changed: int) -> str:
+    """The effort the review runs at: `high`, or `medium` for a lighter change.
+
+    `found` is what [`hits`] returned; `changed` the lines added and removed.
+    """
+    if any(hit.split(":")[0] in ALWAYS_HIGH for hit in found):
+        return "high"
+    frontend_only = bool(paths) and all(p.startswith(FRONTEND) for p in paths)
+    return "medium" if frontend_only or changed < MEDIUM_UNDER_LINES else "high"
+
+
 def main(lines: list[str]) -> str:
-    """The triggers the changed paths in `lines` hit, one per line."""
-    paths = [line.strip() for line in lines if line.strip()]
+    """The triggers the changed files in `lines` hit, one per line, then the level.
+
+    Each line is a path, or a `git diff --numstat` line (added, removed, path).
+    """
+    paths, changed = [], 0
+    for line in filter(str.strip, lines):
+        *counted, path = line.rstrip("\n").split("\t")
+        paths.append(path.strip())
+        changed += sum(int(n) for n in counted if n.isdigit())
     found = hits(paths)
-    return "\n".join(found) or "no trigger: the review is not required."
+    if not found:
+        return "no trigger: the review is not required."
+    return "\n".join([*found, f"level: {level(found, paths, changed)}"])
 
 
 if __name__ == "__main__":

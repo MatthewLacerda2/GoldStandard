@@ -49,7 +49,8 @@ The paths each trigger covers are listed once, in `tools/review_triggers.py`:
 the merge queue reads it to hold a triggered PR until its review record exists,
 and `make tools` fails while a path named above is missing from it. Ask it about
 a branch with
-`git diff --name-only origin/main...HEAD | python3.14 -m tools.review_triggers`.
+`git diff --numstat --no-renames origin/main...HEAD | python3.14 -m tools.review_triggers`:
+it names the triggers hit and the review's level.
 
 And **on demand**: whenever the user asks for a PR to be reviewed, open or
 already merged (*Catching up on a merged PR*, below).
@@ -65,6 +66,11 @@ already merged (*Catching up on a merged PR*, below).
   still has a shell, so the last two are its instructions, not a lock.
 - **Its description names the PR** (`Independent review of PR #<n>`), so
   `make claude-usage` can tie the review's tokens to it.
+- **Its level is the trigger tool's** (`level:` in its answer): `high`, or
+  `medium` for a change that touches neither the database nor auth and is
+  under 450 lines or wholly in the frontend. Pass it as the `Agent` tool's
+  `effort` and as the `code-review` level in the prompt. The model stays
+  Opus (the agent's definition): this read is the only one the code gets.
 - **The prompt carries only what an outsider would get:** the PR number, the
   issue it closes, the steering for the PR's nature, and the template below.
   **Not** a summary of the change, the coder's rationale, what was already
@@ -85,7 +91,7 @@ It closes issue #<i> — read it with `gh issue view <i>`; it is what the PR is
 meant to deliver. <Or: "It closes no issue; its description says what it is
 for.">
 
-Run the `code-review` skill on the PR at `high`, without `--comment` and
+Run the `code-review` skill on the PR at `<level>`, without `--comment` and
 without `--fix`.
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
