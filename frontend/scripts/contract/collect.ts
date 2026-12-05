@@ -255,9 +255,10 @@ export function collect(
 }
 
 // A request's body, on its own, against the body each operation it lands on
-// takes: a required field it lacks, a field it sends that the schema lacks, a
-// value the backend does not take, and a body only one side has or one that
-// may go missing where it is required. Bodies are never pooled the way
+// takes: a required field it lacks or may leave out, a field it sends that
+// the schema lacks, a value the backend does not take, and a body only one
+// side has or one that may go missing where it is required. A body typed as
+// nothing (`unknown`, `any`) carries none of the required fields. Bodies are never pooled the way
 // answers are (one reader of a field is enough): what one call sends says
 // nothing of another's. A body whose operation is out of sight pairs through
 // a `@backend` tag on its type. Whether some body was compared.
@@ -277,11 +278,14 @@ function checkBody(
     const one = createPairing();
     if (readsNothing(checker, type)) discard(spec, schema, label, one);
     else pair(checker, spec, type, schema, label, one, "body");
-    for (const [field, isDeclared] of one.declared) {
-      if (isDeclared) continue;
-      const detail = one.required.has(field)
-        ? "the backend requires it: the request is refused (422)"
-        : undefined;
+    // Only a field the backend requires: one it may go without, a body may
+    // leave out (a partial update sends what it changes).
+    for (const field of one.required) {
+      const absent = !one.declared.get(field);
+      if (!absent && !one.leftOut.has(field)) continue;
+      const detail = absent
+        ? "the backend requires it, and the body does not carry it: the request is refused (422)"
+        : "the backend requires it, and the body may leave it out: such a request is refused (422)";
       into.findings.push({ kind: "unsent", key: key(field), detail });
     }
     for (const [what, detail] of one.mismatched) mismatch(what, detail);

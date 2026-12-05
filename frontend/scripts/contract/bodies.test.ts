@@ -1,8 +1,9 @@
 // @vitest-environment node
 // The bodies the frontend sends against the ones the backend takes, each call
-// on its own: a field one side has and the other lacks, a field sent as a
-// type or a null the backend does not take, a required field the frontend
-// may leave out, and a body only one side has, or one that may go missing.
+// and each shape a body may have on its own: a required field it lacks or may
+// leave out, a field it sends that the backend lacks, a field sent as a type
+// or a null the backend does not take, and a body only one side has, or one
+// that may go missing.
 import { describe, expect, it } from "vitest";
 import { collectOf, ref, takes } from "./fixture-program";
 import type { OpenApi, Schema } from "./openapi";
@@ -52,6 +53,10 @@ const sending = (
 const POST = `{ method: "POST", body: row }`;
 /** How a finding about `save`'s body is keyed. */
 const SAVE = "lib/api/rows.ts#save body";
+const ABSENT =
+  "the backend requires it, and the body does not carry it: the request is refused (422)";
+const LEFT_OUT =
+  "the backend requires it, and the body may leave it out: such a request is refused (422)";
 
 describe("a request body", () => {
   it("is green when it mirrors the one the backend takes", () => {
@@ -63,8 +68,13 @@ describe("a request body", () => {
     );
   });
 
-  it("is red when one side has a field the other lacks", () => {
-    expect(sending(POST, "a: string")).toEqual([`unsent ${SAVE} RowIn.b`]);
+  it("is red when one side has a field the other lacks, unless the backend can go without it", () => {
+    expect(sending(POST, "b?: string | null")).toEqual([
+      `unsent ${SAVE} RowIn.a: ${ABSENT}`,
+    ]);
+    // `b` is optional: a body may leave it out (a partial update does).
+    expect(sending(POST, "a: string")).toEqual([]);
+    expect(sending(`{ method: "POST", body: { a: row.a } }`)).toEqual([]);
     expect(sending(POST, "a: string; b?: string | null; c: number")).toEqual([
       "phantom lib/schemas/rows.ts#RowIn.c body: not in RowIn",
     ]);
@@ -75,8 +85,44 @@ describe("a request body", () => {
     // says nothing of `edit`, whose request is refused.
     const more = `export const edit = () => request<void>("/rows", { method: "POST", body: { b: "x" } });`;
     expect(sending(POST, undefined, { more })).toEqual([
-      "unsent lib/api/rows.ts#edit body RowIn.a: the backend requires it: the request is refused (422)",
+      `unsent lib/api/rows.ts#edit body RowIn.a: ${ABSENT}`,
     ]);
+  });
+
+  it("is judged shape by shape: each one a union may be sent as", () => {
+    // `RowIn` requiring `c` as well: a `Short` is sent without it.
+    const rowIn: Schema = {
+      ...ROW_IN,
+      properties: { ...ROW_IN.properties, c: { type: "string" } },
+      required: ["a", "c"],
+    };
+    const contract = spec(undefined, rowIn);
+    const more = `
+      export interface Full { a: string; b?: string | null; c: string }
+      export interface Short { a: string }`;
+    expect(
+      sending(POST, undefined, { params: "row: Full | Short", contract, more }),
+    ).toEqual([`unsent ${SAVE} RowIn.c: ${ABSENT}`]);
+    expect(
+      sending(
+        `{ method: "POST", body: f ? { a: "1", c: "2" } : { a: "1" } }`,
+        undefined,
+        { params: "f: boolean", contract },
+      ),
+    ).toEqual([`unsent ${SAVE} RowIn.c: ${ABSENT}`]);
+  });
+
+  it("with no field of its own carries none the backend requires", () => {
+    for (const send of [
+      `{ method: "POST", body: dict }`,
+      `{ method: "POST", body: row as unknown as Record<string, string> }`,
+    ])
+      expect(
+        sending(send, undefined, {
+          params: "row: RowIn, dict: Record<string, string>",
+        }),
+        send,
+      ).toEqual([`unsent ${SAVE} RowIn.a: ${ABSENT}`]);
   });
 
   it("built as an object literal names the field it sends that the backend lacks", () => {
@@ -117,11 +163,23 @@ describe("a request body", () => {
   });
 
   it("is red when a field the backend requires may be left out", () => {
-    const leftOut = `mismatched ${SAVE} RowIn.a: may be left out, and the backend requires it`;
+    const leftOut = `unsent ${SAVE} RowIn.a: ${LEFT_OUT}`;
     expect(sending(POST, "a?: string; b?: string | null")).toEqual([leftOut]);
     expect(sending(POST, "a: string | undefined; b?: string | null")).toEqual([
       leftOut,
     ]);
+  });
+
+  it("names both when a required field may be left out and is mistyped too", () => {
+    expect(sending(POST, "a?: number; b?: string | null")).toEqual([
+      `mismatched ${SAVE} RowIn.a: sent as a number, taken as a string`,
+      `unsent ${SAVE} RowIn.a: ${LEFT_OUT}`,
+    ]);
+  });
+
+  it("sends a Date as the string JSON makes of it", () => {
+    expect(sending(POST, "a: Date; b?: string | null")).toEqual([]);
+    expect(sending(POST, "a: string; b?: Date | null")).toEqual([]);
   });
 
   it("keeps its findings apart from the answer's for a model used both ways", () => {
@@ -147,6 +205,7 @@ describe("a request body", () => {
     expect(lines(findings)).toEqual([
       `mismatched ${SAVE} RowIn.a: sent as a number, taken as a string`,
       "mismatched RowIn.a: read as a number, sent as a string",
+      `unsent ${SAVE} RowIn.a: ${LEFT_OUT}`,
     ]);
   });
 
@@ -169,16 +228,20 @@ describe("a request body", () => {
     expect(outOfSight("/** @backend RowIn */")).toEqual([
       "mismatched lib/api/rows.ts#at body RowIn.a",
       "phantom lib/schemas/rows.ts#RowIn.zzz body",
-      "unsent lib/api/rows.ts#at body RowIn.b",
     ]);
     expect(outOfSight("")).toEqual(["unpaired lib/api/rows.ts#at body"]);
   });
 
-  it("typed as nothing sends no field", () => {
+  it("typed as nothing sends no field, nor do options typed as nothing", () => {
     expect(sending(`{ method: "POST", body: row as unknown }`)).toEqual([
-      `unsent ${SAVE} RowIn.a: the backend requires it: the request is refused (422)`,
-      `unsent ${SAVE} RowIn.b`,
+      `unsent ${SAVE} RowIn.a: ${ABSENT}`,
     ]);
+    // `any` options are no proof the body was left out: a body typed as nothing.
+    expect(
+      sending(`{ ...init, method: "POST" }`, undefined, {
+        params: "init: any",
+      }).filter((line) => line.includes(" body ")),
+    ).toEqual([`unsent ${SAVE} RowIn.a: ${ABSENT}`]);
   });
 
   it("is read from each shape a union of options may have", () => {

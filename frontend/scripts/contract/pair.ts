@@ -7,6 +7,7 @@
 // to send and the frontend's to read; a request body is the other way round,
 // and there a field the backend requires must not be one the frontend may
 // leave out.
+import { dirname } from "node:path";
 import ts from "typescript";
 import { isOpaque, refName, type OpenApi, type Schema } from "./openapi";
 import { elementOf, rootsOf, typeId } from "./types";
@@ -22,6 +23,9 @@ export interface Pairing {
   mismatched: Map<string, string>;
   /** The `Schema.field`s a request body must carry. */
   required: Set<string>;
+  /** The `Schema.field`s a request body declares but may leave out (`?`,
+   *  `undefined`), in at least one of the shapes it may have. */
+  leftOut: Set<string>;
 }
 
 /** Which way a value goes: an answer the backend sends and the frontend
@@ -39,6 +43,7 @@ export function createPairing(): Pairing {
     phantom: new Map(),
     mismatched: new Map(),
     required: new Set(),
+    leftOut: new Set(),
   };
 }
 
@@ -71,7 +76,7 @@ export function pair(
     const members = resolve(s);
     if (members.length === 0) return;
     // Each field's own verdict, before a pair already walked is skipped.
-    const ours = tsValues(checker, t);
+    const ours = tsValues(checker, t, direction);
     const theirs = schemaValues(components, s);
     const kinds = kindsDiffer(ours, theirs, sides);
     const differ = kinds ?? scalarsDiffer(ours, theirs, direction);
@@ -110,9 +115,12 @@ export function pair(
     const objects = members.filter((m) => m.schema.properties);
     if (objects.length === 0) return;
 
-    // Each member is compared with the frontend's types that look most like
-    // it: `Token | Challenge` on both sides pairs member with member, and
-    // `FileRow | FolderRow` read from the folders' endpoint is a `FolderRow`.
+    // An answer's member is compared with the frontend's types that look
+    // most like it: `Token | Challenge` on both sides pairs member with
+    // member, and `FileRow | FolderRow` read from the folders' endpoint is a
+    // `FolderRow`. A body may be any of its shapes, so every one is compared,
+    // and a field counts as sent only when each of them declares it.
+    const body = direction === "body";
     const candidates = tsParts.filter((part) => !elementOf(checker, part));
     const declaredSomewhere = new Map<string, ts.Symbol[]>();
     for (const m of objects) {
@@ -121,8 +129,11 @@ export function pair(
         checker.getPropertiesOfType(part).filter((p) => p.getName() in fields)
           .length;
       const best = Math.max(0, ...candidates.map(overlap));
+      const compared = body
+        ? candidates
+        : candidates.filter((c) => overlap(c) === best);
       const declared = new Map<string, ts.Symbol[]>();
-      for (const part of candidates.filter((c) => overlap(c) === best)) {
+      for (const part of compared) {
         for (const prop of checker.getPropertiesOfType(part)) {
           declared.set(prop.getName(), [
             ...(declared.get(prop.getName()) ?? []),
@@ -130,31 +141,32 @@ export function pair(
           ]);
         }
       }
-      if (declared.size === 0) continue;
+      // A body with no field of its own (`Record<string, string>`) still
+      // sends none of the ones the backend requires.
+      if (declared.size === 0 && !body) continue;
       const sender = m.name ?? at;
       for (const [field, fieldSchema] of Object.entries(fields)) {
-        const props = declared.get(field);
+        const props = declared.get(field) ?? [];
         const fieldKey = `${sender}.${field}`;
+        // An answer's field is declared when some type reads it; a body's,
+        // only when every shape it may be sent as carries it.
+        const now = body
+          ? compared.length > 0 &&
+            compared.every((c) => c.getProperty(field) !== undefined)
+          : props.length > 0;
+        const before = into.declared.get(fieldKey);
         into.declared.set(
           fieldKey,
-          (into.declared.get(fieldKey) ?? false) || !!props,
+          before === undefined ? now : body ? before && now : before || now,
         );
-        for (const prop of props ?? [])
+        for (const prop of props)
           walk(checker.getTypeOfSymbol(prop), fieldSchema, fieldKey);
         // A body that may leave out a field the backend requires is refused
         // (422). An answer's `required` is not compared: FastAPI writes every
         // field of a response model, defaults included, whatever it says.
-        const required = !!m.schema.required?.includes(field);
-        if (required) into.required.add(fieldKey);
-        const leftOut =
-          direction === "body" &&
-          required &&
-          props?.some((prop) => mayBeLeftOut(checker, prop));
-        if (leftOut && !into.mismatched.has(fieldKey))
-          into.mismatched.set(
-            fieldKey,
-            "may be left out, and the backend requires it",
-          );
+        if (m.schema.required?.includes(field)) into.required.add(fieldKey);
+        if (body && props.some((prop) => mayBeLeftOut(checker, prop)))
+          into.leftOut.add(fieldKey);
       }
       for (const [field, props] of declared)
         declaredSomewhere.set(field, props);
@@ -330,11 +342,14 @@ const scalarOf = (type: ts.Type) =>
 function tsValues(
   checker: ts.TypeChecker,
   type: ts.Type,
+  direction: Direction,
 ): Set<Value> | undefined {
   const values = new Set<Value>();
   for (const part of type.isUnion() ? type.types : [type]) {
     if (part.flags & (ts.TypeFlags.Undefined | ts.TypeFlags.Void)) continue;
-    const value = tsValue(checker, part);
+    // `JSON.stringify` sends a `Date` as its ISO string.
+    const sentAsString = direction === "body" && isDate(part);
+    const value = sentAsString ? "string" : tsValue(checker, part);
     if (!value) return undefined;
     values.add(value);
   }
@@ -350,6 +365,17 @@ function tsValue(checker: ts.TypeChecker, type: ts.Type): Value | undefined {
   if (type.isIntersection())
     return type.types.map(scalarOf).find(Boolean) ?? "object";
   return type.flags & ts.TypeFlags.Object ? "object" : undefined;
+}
+
+// The standard library's `Date`: declared in TypeScript's own `lib` files.
+const LIBRARY = dirname(ts.getDefaultLibFilePath({}));
+function isDate(type: ts.Type): boolean {
+  const decl = type.getSymbol()?.declarations?.[0];
+  return (
+    type.getSymbol()?.getName() === "Date" &&
+    !!decl &&
+    dirname(decl.getSourceFile().fileName) === LIBRARY
+  );
 }
 
 // What a schema may be, nulls included, through its `$ref`s and unions.

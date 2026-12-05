@@ -113,6 +113,7 @@ def test_contract_keeps_json_request_bodies_and_the_components_they_reach():
     assert schemas["RowIn"]["required"] == ["id"]
     assert "required" not in schemas["Row"]
     assert oc.shape(ROW, required=True)["required"] == ["id"]
+    assert oc.shape({"required": ["b", "a"]}, required=True) == {"required": ["a", "b"]}
 
 
 def test_render_is_stable_and_sorted():

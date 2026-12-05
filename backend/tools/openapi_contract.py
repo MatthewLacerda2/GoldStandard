@@ -51,7 +51,8 @@ SHAPE = (
 # Kept only on a schema a request body reaches, where a field left out is a
 # 422. An answer's is not read (FastAPI writes every field of a response
 # model), and as one list per schema it would turn two branches that each add
-# a field into a merge conflict.
+# a field into a merge conflict. Written sorted, so reordering a model's
+# fields leaves it alone.
 REQUIRED = "required"
 REF_PREFIX = "#/components/schemas/"
 
@@ -73,6 +74,8 @@ def shape(schema: Any, required: bool = False) -> Any:
             out[key] = [shape(member, required) for member in value]
         elif key in ("items", "additionalProperties", "propertyNames"):
             out[key] = shape(value, required)
+        elif key == REQUIRED:
+            out[key] = sorted(value)
         else:
             out[key] = value
     return out

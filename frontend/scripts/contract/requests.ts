@@ -87,7 +87,12 @@ function bodyOf(
   const members = (t: ts.Type) => (t.isUnion() ? t.types : [t]);
   const types: ts.Type[] = [];
   let mayBeMissing = false;
-  for (const shape of members(checker.getTypeAtLocation(init))) {
+  const options = checker.getTypeAtLocation(init);
+  // Options typed as nothing say nothing of their body: a body typed as
+  // nothing, never one left out.
+  if (options.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))
+    return { types: [options], mayBeMissing };
+  for (const shape of members(options)) {
     const prop = shape.getProperty("body");
     if (!prop) {
       mayBeMissing = true;
