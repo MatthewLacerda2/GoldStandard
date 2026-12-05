@@ -185,7 +185,8 @@ batch changes:
   neither.** The session dispatches `independent-review` when a trigger hits,
   sends the findings back to the coder to answer, and labels the pull request
   `queue` once it is ready. A hand-back goes to the coder that wrote the
-  branch, or to the `merge-fixer` when it is mechanical (*Briefing a subagent*).
+  branch, or to the `coder` that took it over after two rounds (*Which coder*),
+  or to the `merge-fixer` when it is mechanical (*Briefing a subagent*).
 
 ## Re-read the board after every merge
 
@@ -252,10 +253,10 @@ scratch filenames. The brief carries only what this branch adds:
   `make claude-usage` ties an agent's tokens to a pull request by that number.
 
 A review's findings go back to the same coder (`SendMessage` resumes it with
-its context), short of *Which coder*'s two rounds. A hand-back the queue gives for a mechanical reason, a conflict
-where both sides are kept or a one-line red, goes to the `merge-fixer` agent
-instead (`.claude/agents/merge-fixer.md`): it runs on a cheaper model and stops
-when the fix is not mechanical. **Take `queue` off first**
+its context), short of *Which coder*'s two rounds. A hand-back the queue gives
+for a mechanical reason, a conflict where both sides are kept or a one-line
+red, goes to the `merge-fixer` agent instead (`.claude/agents/merge-fixer.md`):
+it runs on a cheaper model and stops when the fix is not mechanical. **Take `queue` off first**
 (`gh api -X DELETE repos/{owner}/{repo}/issues/N/labels/queue`): a hand-back is
 not a removal, and the queue would merge the fixer's push the moment CI is
 green. After it pushes, read what it resolved, then put the label back: a

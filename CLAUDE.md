@@ -283,7 +283,7 @@ needs a running app, ask them to start it.
 
 - New work: `git pull` the latest default branch → create a named git worktree
   off it → push a remote branch of the same name. Prefix `feat/` or `fix/`.
-- Each worktree is DB-isolated: tests name the DB per worktree, so none collide.
+- Each worktree has its own test DB, so parallel sessions never collide.
 - Name each session after what it's doing.
 - Cloud sessions, welcome but not required, keep worktrees off the local disk.
 
