@@ -29,9 +29,8 @@ then the `CLAUDE.md` of each layer you will touch, then the issue (`gh issue vie
   are the verification.
 - **Siblings share the scratchpad**: put your issue number in every scratch
   filename.
-- **A decision that is the user's** (`CLAUDE.md`, *Take the initiative*), or the
-  same failure three times: push what you have, leave the draft, comment the
-  bottleneck, and stop.
+- **A decision that waits for the user** (`CLAUDE.md`, *Take the initiative*):
+  push what you have, leave the draft, comment the bottleneck, and stop.
 
 `git fetch origin` right before you report, and rebase if `main` moved. End with
 the pull request's number, the head you pushed, each decision you took and why,
