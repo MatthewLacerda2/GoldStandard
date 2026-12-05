@@ -5,10 +5,14 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
+import subprocess
+import tempfile
 import tomllib
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from tools import review_triggers
 from tools.ci_paths import counts
@@ -92,14 +96,115 @@ class TheSkill(unittest.TestCase):
     def test_the_skill_points_here(self) -> None:
         self.assertIn("tools/review_triggers.py", SKILL.read_text())
 
+    def test_no_agent_doc_pipes_into_it(self) -> None:
+        # It reads git or `--paths`, never stdin: a piped command is answered
+        # about something else.
+        claude = SKILL.parents[2]
+        for doc in sorted([*claude.glob("skills/*/*.md"), *claude.glob("agents/*.md")]):
+            flat = " ".join(doc.read_text(encoding="utf-8").split())
+            self.assertNotIn("| python3.14 -m tools.review_triggers", flat, doc)
+
+
+class Level(unittest.TestCase):
+    def level(self, changed: int, *paths: str) -> str:
+        found = review_triggers.hits(list(paths))
+        return review_triggers.level(found, list(paths), changed)
+
+    def test_a_small_change_is_medium_and_a_large_one_high(self) -> None:
+        self.assertEqual(self.level(449, "Makefile"), "medium")
+        self.assertEqual(self.level(450, "Makefile"), "high")
+
+    def test_the_database_and_auth_are_high_however_small(self) -> None:
+        self.assertEqual(self.level(5, "backend/repositories/item.py"), "high")
+        self.assertEqual(self.level(5, "backend/utils/security.py"), "high")
+
+    def test_frontend_app_code_is_medium_however_large(self) -> None:
+        self.assertEqual(self.level(2000, "frontend/src/lib/schemas/item.ts"), "medium")
+        self.assertEqual(self.level(2000, "frontend/src/lib/schemas/item.ts", "Makefile"), "high")
+
+    def test_frontend_gate_code_keeps_the_size_limit(self) -> None:
+        self.assertEqual(self.level(449, "frontend/scripts/contract/check.ts"), "medium")
+        self.assertEqual(self.level(450, "frontend/scripts/contract/check.ts"), "high")
+        self.assertEqual(self.level(450, "frontend/eslint-rules/no-raw.ts"), "high")
+
+    def test_auth_in_the_frontend_is_still_high(self) -> None:
+        self.assertEqual(self.level(5, "frontend/src/lib/api/client.ts"), "high")
+
+
+class Report(unittest.TestCase):
+    def test_it_prints_the_triggers_and_level_or_says_none(self) -> None:
+        self.assertEqual(
+            review_triggers.report(["Makefile"], 1, 0, [], []),
+            "CI and the gates: Makefile\nlevel: medium",
+        )
+        self.assertIn("no trigger", review_triggers.report(["README.md"], 1, 0, [], []))
+        self.assertIn("no trigger", review_triggers.report([], 0, 0, [], []))
+
+    def test_the_lines_added_and_removed_both_count(self) -> None:
+        self.assertTrue(review_triggers.report(["Makefile"], 300, 150, [], []).endswith("high"))
+
+    def test_planned_paths_are_judged_by_path_alone(self) -> None:
+        self.assertEqual(
+            review_triggers.planned(["backend/repositories/item.py"]),
+            "database access: backend/repositories/item.py",
+        )
+        self.assertIn("no trigger", review_triggers.planned(["README.md"]))
+
+    def test_a_large_change_is_a_refactor(self) -> None:
+        self.assertIn("refactor: 1001", review_triggers.report(["README.md"], 1001, 0, [], []))
+
+
+def git(cwd: Path, *args: str) -> None:
+    who = ("-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false")
+    subprocess.run(["git", *who, *args], cwd=cwd, capture_output=True, check=True)
+
 
 class CommandLine(unittest.TestCase):
-    def test_it_prints_the_triggers_or_says_none(self) -> None:
-        self.assertEqual(review_triggers.main(["Makefile\n"]), "CI and the gates: Makefile")
-        self.assertEqual(
-            review_triggers.main(["make/tools.mk\n"]), "CI and the gates: make/tools.mk"
-        )
-        self.assertIn("no trigger", review_triggers.main(["README.md\n"]))
+    """`main` on a scratch repository: it gathers what the merge queue gathers."""
+
+    def setUp(self) -> None:
+        hermetic = {"GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+        self.enterContext(mock.patch.dict(os.environ, hermetic))
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        git(self.root, "init", "-q", "-b", "main")
+        self.write("frontend/package.json", '{"scripts": {"lint": "eslint"}, "version": "1"}')
+        self.write("frontend/src/lib/schemas/item.ts", "export {};\n")
+        self.commit("base")
+        git(self.root, "update-ref", "refs/remotes/origin/main", "HEAD")
+
+    def write(self, path: str, text: str) -> None:
+        (self.root / path).parent.mkdir(parents=True, exist_ok=True)
+        (self.root / path).write_text(text, encoding="utf-8")
+
+    def commit(self, message: str) -> None:
+        git(self.root, "add", "-A")
+        git(self.root, "commit", "-q", "-m", message)
+
+    def main(self) -> str:
+        return review_triggers.main(cwd=str(self.root))
+
+    def test_a_query_outside_the_repositories_makes_it_high(self) -> None:
+        self.write("backend/services/item.py", "rows = session.execute(q)\n")
+        self.write("backend/tests/test_item.py", "session.execute(q)\n")
+        self.commit("query")
+        self.assertEqual(self.main(), "database access: backend/services/item.py\nlevel: high")
+
+    def test_a_gate_key_of_package_json_is_frontend_gate_code(self) -> None:
+        self.write("frontend/src/lib/schemas/item.ts", "export {};\n" * 500)
+        self.write("frontend/package.json", '{"scripts": {"lint": "true"}, "version": "1"}')
+        self.commit("lint off")
+        self.assertIn("CI and the gates: frontend/package.json", self.main())
+        self.assertTrue(self.main().endswith("level: high"))
+
+    def test_another_key_of_package_json_is_not(self) -> None:
+        self.write("frontend/package.json", '{"scripts": {"lint": "eslint"}, "version": "2"}')
+        self.commit("bump")
+        self.assertIn("no trigger", self.main())
+
+    def test_it_says_when_git_cannot_answer(self) -> None:
+        with self.assertRaises(SystemExit) as failed:
+            review_triggers.main("no-such-commit", cwd=str(self.root))
+        self.assertIn("review-triggers: git", str(failed.exception))
 
 
 class AuthIsMutated(unittest.TestCase):

@@ -216,8 +216,8 @@ gets it only when all four hold, and **in doubt it does not**:
    paths) and the test that proves it.
 2. **Nothing to find out**: no diagnosis or measurement shapes the work.
 3. **Nothing delicate**: no performance target, and the paths it names hit no
-   review trigger (`printf '%s\n' <paths> | python3.14 -m tools.review_triggers`
-   says `no trigger`). Database access, the API contract, auth, CI and the
+   review trigger (`python3.14 -m tools.review_triggers --paths <paths>` says
+   `no trigger`). Database access, the API contract, auth, CI and the
    gates are the code that holds or judges everything else, so they stay on
    Opus; so does stored data, since a model column is database access.
 4. **Not big**: one layer, so never an API change, and not `refactor`.

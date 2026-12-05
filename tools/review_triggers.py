@@ -22,17 +22,29 @@ a way [`QUERY`] does not name, a gate that starts reading a file not listed
 here) is still the orchestrator's to catch reading the diff: this is the floor
 under that judgement, not the whole of it.
 
-    git diff --name-only origin/main...HEAD | python3.14 -m tools.review_triggers
+Run on a branch it names the triggers and the effort the review runs at
+([`level`]), asking git what the queue asks, so the two agree. Only a
+`refactor` label is the queue's alone to know:
+
+    python3.14 -m tools.review_triggers          # the commits of `HEAD`
+    python3.14 -m tools.review_triggers <head>   # any commit, e.g. `FETCH_HEAD`
+
+For paths not written yet (an issue's plan), it answers by path alone, with no
+level:
+
+    python3.14 -m tools.review_triggers --paths <path>...
 """
 
 from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 
 from tools.ci_paths import counts
 
+GATES = "CI and the gates"
 TRIGGERS: dict[str, tuple[str, ...]] = {
     "database access": (
         "backend/repositories/**",
@@ -60,7 +72,7 @@ TRIGGERS: dict[str, tuple[str, ...]] = {
     # The workflows, the protection on `main`, the task runner, the repository
     # tools (`make tools` is a gate, and the CI path list lives there), the
     # hooks, and the lint and test config each layer's gates run.
-    "CI and the gates": (
+    GATES: (
         ".github/workflows/**",
         ".github/rulesets/**",
         "Makefile",
@@ -165,7 +177,7 @@ def hits(
         touched = sorted(p for p in paths if counts(patterns, p))
         if trigger == "database access":
             touched = sorted({*touched, *queries})
-        if trigger == "CI and the gates":
+        if trigger == GATES:
             touched = sorted({*touched, *(g for g in gates if g in paths)})
         if touched:
             more = f" (+{len(touched) - 3} more)" if len(touched) > 3 else ""
@@ -177,12 +189,94 @@ def hits(
     return found
 
 
-def main(lines: list[str]) -> str:
-    """The triggers the changed paths in `lines` hit, one per line."""
-    paths = [line.strip() for line in lines if line.strip()]
-    found = hits(paths)
-    return "\n".join(found) or "no trigger: the review is not required."
+# A review is cheaper at `medium`, and loses little there when the change is
+# small and touches neither the database nor auth: the two places a missed bug
+# leaks one user's data to another. Frontend app code is `medium` at any size;
+# the frontend's gate code keeps the size limit, like every other gate.
+MEDIUM_UNDER_LINES = 450
+ALWAYS_HIGH = ("database access", "auth")
+FRONTEND = "frontend/"
+
+
+def level(found: list[str], paths: list[str], changed: int) -> str:
+    """The effort the review runs at: `high`, or `medium` for a lighter change.
+
+    `found` is what [`hits`] returned; `changed` the lines added and removed.
+    """
+    hit = {line.split(":")[0] for line in found}
+    if hit & set(ALWAYS_HIGH):
+        return "high"
+    frontend_app = all(p.startswith(FRONTEND) for p in paths) and GATES not in hit
+    return "medium" if frontend_app or changed < MEDIUM_UNDER_LINES else "high"
+
+
+# A diff this file or the queue parses is git's own, whatever this machine's
+# config says: no external or text-converting diff, no colour, no renames, and
+# the `a/` and `b/` prefixes [`querying`] reads (`diff.noprefix` and
+# `diff.mnemonicPrefix` would change them).
+PLAIN_DIFF = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--no-color",
+    "--no-renames",
+    "--src-prefix=a/",
+    "--dst-prefix=b/",
+)
+UPSTREAM = "origin/main"
+BACKEND_CODE = (":(top)backend", ":(top,exclude)backend/tests")
+
+
+NO_TRIGGER = "no trigger: the review is not required, unless a `refactor` label asks for it."
+
+
+def report(paths: list[str], added: int, removed: int, queries: list[str], gates: list[str]) -> str:
+    """The triggers hit, one per line, then the level; or that there is none."""
+    found = hits(paths, added, (), queries, gates)
+    if not found:
+        return NO_TRIGGER
+    return "\n".join([*found, f"level: {level(found, paths, added + removed)}"])
+
+
+def main(head: str = "HEAD", cwd: str = ".") -> str:
+    """[`report`] for `head` against its merge base with `origin/main`.
+
+    Only what is committed counts. It gathers what the merge queue gathers
+    (`tools/merge_queue/judge.py`): the paths, the lines, the queries and both
+    sides of each [`GATED`] file.
+    """
+
+    def git(*args: str) -> subprocess.CompletedProcess:
+        command = ["git", "-c", "core.quotePath=false", *args]
+        return subprocess.run(command, cwd=cwd, capture_output=True, text=True, check=False)
+
+    def ask(*args: str) -> str:
+        done = git(*args)
+        if done.returncode != 0:
+            raise SystemExit(f"review-triggers: git {args[0]} failed: {done.stderr.strip()}")
+        return done.stdout
+
+    def show(rev: str, path: str) -> str | None:
+        done = git("show", f"{rev}:{path}")
+        return done.stdout if done.returncode == 0 else None
+
+    spec = f"{UPSTREAM}...{head}"
+    rows = [
+        line.split("\t", 2) for line in ask("diff", *PLAIN_DIFF, "--numstat", spec).splitlines()
+    ]
+    paths = [path for _, _, path in rows]
+    added = sum(int(row[0]) for row in rows if row[0].isdigit())
+    removed = sum(int(row[1]) for row in rows if row[1].isdigit())
+    queries = querying(ask("diff", *PLAIN_DIFF, "-U0", spec, "--", *BACKEND_CODE))
+    base = ask("merge-base", UPSTREAM, head).strip()
+    gates = [p for p, moved in GATED.items() if p in paths and moved(show(base, p), show(head, p))]
+    return report(paths, added, removed, queries, gates)
+
+
+def planned(paths: list[str]) -> str:
+    """The triggers paths not yet written would hit, by path alone."""
+    return "\n".join(hits(paths)) or NO_TRIGGER
 
 
 if __name__ == "__main__":
-    print(main(sys.stdin.readlines()))
+    asked = sys.argv[1:]
+    print(planned(asked[1:]) if asked[:1] == ["--paths"] else main(*asked[:1]))
