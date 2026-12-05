@@ -1,11 +1,14 @@
 // The backend half of the contract gate: the committed OpenAPI contract
 // (`frontend/openapi.json`, written by `make openapi`), the operation a
-// request lands on, and the schema its 2xx answer carries.
+// request lands on, the schema its 2xx answer carries and the one its JSON
+// request body takes.
 
 export interface Schema {
   $ref?: string;
   type?: string;
   properties?: Record<string, Schema>;
+  /** The fields a request body must carry (FastAPI's answers leave out none). */
+  required?: string[];
   items?: Schema;
   additionalProperties?: boolean | Schema;
   anyOf?: Schema[];
@@ -13,8 +16,11 @@ export interface Schema {
   allOf?: Schema[];
 }
 
+type Content = Record<string, { schema?: Schema }>;
+
 interface Operation {
-  responses?: Record<string, { content?: Record<string, { schema?: Schema }> }>;
+  responses?: Record<string, { content?: Content }>;
+  requestBody?: { content?: Content; required?: boolean };
 }
 
 export interface OpenApi {
@@ -33,6 +39,10 @@ export interface MatchedOperation {
   path: string;
   /** The JSON its 2xx answer carries; `undefined` when it answers no JSON. */
   schema: Schema | undefined;
+  /** The JSON request body it takes; `undefined` when it takes none. */
+  body: Schema | undefined;
+  /** Whether a request without that body is refused. */
+  bodyRequired: boolean;
 }
 
 /** The OpenAPI paths a request path fits, best first: segment by segment, a
@@ -83,9 +93,16 @@ export function findOperation(
 ): MatchedOperation | undefined {
   const verb = method.toLowerCase();
   const path = matchPaths(spec, requestPath).find((p) => spec.paths[p][verb]);
-  return path
-    ? { method: verb, path, schema: responseSchema(spec.paths[path][verb]) }
-    : undefined;
+  if (!path) return undefined;
+  const operation = spec.paths[path][verb];
+  const body = operation.requestBody;
+  return {
+    method: verb,
+    path,
+    schema: responseSchema(operation),
+    body: body?.content?.["application/json"]?.schema,
+    bodyRequired: !!body?.required,
+  };
 }
 
 /** The component name a `$ref` points at. */

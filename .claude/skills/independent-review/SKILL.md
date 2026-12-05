@@ -30,8 +30,9 @@ Before the merge, when the PR hits any **trigger**:
 - **The API contract** — it changes a request or response shape: a Pydantic
   schema in `backend/schemas/` or its hand-made mirror in
   `frontend/src/lib/schemas/`. `make front-contract` checks each request's
-  answer by field name and kind; a scalar's type, nullability and request
-  bodies have only this review.
+  answer and JSON body by field name, kind, scalar type and nullability;
+  query and path parameters, an enum's members and an endpoint no request
+  calls have only this review.
 - **Auth** — the password and token code in `backend/utils/security.py`, the
   current-user dependency in `backend/api/deps.py`, the login handler in
   `backend/api/v1/auth.py`, the throttle in front of it in

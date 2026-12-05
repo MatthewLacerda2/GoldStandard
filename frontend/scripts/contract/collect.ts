@@ -1,6 +1,7 @@
 // Puts the halves together: the fields the frontend declares for the API's
 // answers, which of them it reads, and how they compare with what the
-// backend's contract says it sends.
+// backend's contract says it sends; and the bodies the frontend sends, against
+// what the contract says each operation takes.
 import ts from "typescript";
 import { join, relative } from "node:path";
 import { analyze, type Field } from "./analyze";
@@ -11,19 +12,24 @@ import {
   type OpenApi,
   type Schema,
 } from "./openapi";
-import { createPairing, discard, pair } from "./pair";
+import { createPairing, discard, pair, type Pairing } from "./pair";
 import { findRequests, type Client, type Request } from "./requests";
 import { elementOf, rootsOf } from "./types";
 
 export type FindingKind =
-  "unread" | "undeclared" | "phantom" | "mismatched" | "unpaired";
+  "unread" | "undeclared" | "unsent" | "phantom" | "mismatched" | "unpaired";
 
 export interface Finding {
   kind: FindingKind;
   /** `unread`, `phantom`: the frontend field, `lib/schemas/items.ts#Item.name`;
    *  `undeclared`: the backend schema's, `ItemRead.name`; `mismatched`: the
    *  backend's value (`ItemRead.tags`, or the operation `GET /api/v1/items`);
-   *  `unpaired`: the call site, `lib/api/items.ts#listItems`. */
+   *  `unpaired`: the call site, `lib/api/items.ts#listItems`. A finding about
+   *  a request body names it apart from any answer's: a phantom ends in
+   *  ` body`, an `unpaired` is `<site> body`, and an `unsent` or `mismatched`
+   *  is `<site> body <what>`, each call on its own
+   *  (`lib/api/items.ts#createItem body ItemCreate.name`, or
+   *  `… body POST /api/v1/items` for the body as a whole). */
   key: string;
   /** `file:line` of the declaration, when there is one. */
   where?: string;
@@ -44,7 +50,7 @@ export interface CollectOptions {
 
 export interface Collected {
   findings: Finding[];
-  stats: { requests: number; paired: number; fields: number };
+  stats: { requests: number; paired: number; bodies: number; fields: number };
 }
 
 const UNTYPED =
@@ -53,9 +59,10 @@ const UNTYPED =
   ts.TypeFlags.Unknown |
   ts.TypeFlags.Any;
 
-/** Whether an answer is read as nothing: `void`, `unknown`, `any`, or a type
- *  that names no field (`object`, `{}`, `Record<string, unknown>`), alone or
- *  as an array's items. Any of them would otherwise quiet the gate. */
+/** Whether an answer is read, or a body typed, as nothing: `void`, `unknown`,
+ *  `any`, or a type that names no field (`object`, `{}`,
+ *  `Record<string, unknown>`), alone or as an array's items. Any of them would
+ *  otherwise quiet the gate. */
 function readsNothing(checker: ts.TypeChecker, type: ts.Type): boolean {
   if (type.flags & (UNTYPED | ts.TypeFlags.NonPrimitive)) return true;
   const element = elementOf(checker, type);
@@ -83,6 +90,7 @@ export function collect(
 
   const findings: Finding[] = [];
   const pairing = createPairing();
+  const bodyPhantoms: Pairing["phantom"] = new Map();
   const roots: ts.Type[] = [];
   const client = {
     ...options.client,
@@ -100,6 +108,7 @@ export function collect(
     );
   }
   let paired = 0;
+  let pairedBodies = 0;
   for (const request of requests) {
     // Every operation the call can land on: each path it can spell with each
     // method it can use. A method decided out of sight is not guessed.
@@ -109,6 +118,11 @@ export function collect(
           findOperation(spec, options.client.prefix + path, method) ?? [],
       ),
     );
+    const body = { findings, phantoms: bodyPhantoms };
+    if (
+      checkBody(checker, spec, request, operations, options.client.prefix, body)
+    )
+      pairedBodies++;
     const derived = operations.flatMap((o) =>
       o.schema
         ? [{ schema: o.schema, label: `${o.method.toUpperCase()} ${o.path}` }]
@@ -191,10 +205,19 @@ export function collect(
   };
   roots.forEach(walk);
 
-  const phantoms = [...pairing.phantom].flatMap(([symbol, schemas]) => {
-    const field = analysis.fieldOf(symbol);
-    return field ? [{ field, schemas }] : [];
-  });
+  const phantomsOf = (
+    found: Pairing["phantom"],
+    fieldOf: (symbol: ts.Symbol) => Field | undefined,
+    suffix: string,
+  ) =>
+    [...found].flatMap(([symbol, schemas]) => {
+      const field = fieldOf(symbol);
+      return field ? [{ field, schemas, key: field.key + suffix }] : [];
+    });
+  const phantoms = [
+    ...phantomsOf(pairing.phantom, analysis.fieldOf, ""),
+    ...phantomsOf(bodyPhantoms, analysis.sentFieldOf, " body"),
+  ];
   const where = (field: Field) => `${rel(field.file)}:${field.line}`;
   for (const { field, read, whole } of declared.values()) {
     if (read) continue;
@@ -206,24 +229,114 @@ export function collect(
       detail,
     });
   }
-  for (const [key, isDeclared] of pairing.sent) {
+  for (const [key, isDeclared] of pairing.declared) {
     if (!isDeclared) findings.push({ kind: "undeclared", key });
   }
   for (const [key, detail] of pairing.mismatched) {
     findings.push({ kind: "mismatched", key, detail });
   }
-  for (const { field, schemas } of phantoms) {
+  for (const { field, schemas, key } of phantoms) {
     findings.push({
       kind: "phantom",
-      key: field.key,
+      key,
       where: where(field),
       detail: `not in ${[...schemas].sort().join(", ")}`,
     });
   }
   return {
     findings: dedupe(findings),
-    stats: { requests: requests.length, paired, fields: declared.size },
+    stats: {
+      requests: requests.length,
+      paired,
+      bodies: pairedBodies,
+      fields: declared.size,
+    },
   };
+}
+
+// A request's body, on its own, against the body each operation it lands on
+// takes: a required field it lacks or may leave out, a field it sends that
+// the schema lacks, a value the backend does not take, and a body only one
+// side has or one that may go missing where it is required. A body typed as
+// nothing (`unknown`, `any`) carries none of the required fields. Bodies are never pooled the way
+// answers are (one reader of a field is enough): what one call sends says
+// nothing of another's. A body whose operation is out of sight pairs through
+// a `@backend` tag on its type. Whether some body was compared.
+function checkBody(
+  checker: ts.TypeChecker,
+  spec: OpenApi,
+  request: Request,
+  operations: MatchedOperation[],
+  prefix: string,
+  into: { findings: Finding[]; phantoms: Pairing["phantom"] },
+): boolean {
+  const { body, site } = request;
+  const key = (what: string) => `${site} body ${what}`;
+  const mismatch = (what: string, detail: string) =>
+    into.findings.push({ kind: "mismatched", key: key(what), detail });
+  const compare = (type: ts.Type, schema: Schema, label: string) => {
+    const one = createPairing();
+    if (readsNothing(checker, type)) discard(spec, schema, label, one);
+    else pair(checker, spec, type, schema, label, one, "body");
+    // Only a field the backend requires: one it may go without, a body may
+    // leave out (a partial update sends what it changes).
+    for (const field of one.required) {
+      const absent = !one.declared.get(field);
+      if (!absent && !one.leftOut.has(field)) continue;
+      const detail = absent
+        ? "the backend requires it, and the body does not carry it: the request is refused (422)"
+        : "the backend requires it, and the body may leave it out: such a request is refused (422)";
+      into.findings.push({ kind: "unsent", key: key(field), detail });
+    }
+    for (const [what, detail] of one.mismatched) mismatch(what, detail);
+    for (const [symbol, schemas] of one.phantom) {
+      const all = into.phantoms.get(symbol) ?? new Set<string>();
+      schemas.forEach((s) => all.add(s));
+      into.phantoms.set(symbol, all);
+    }
+  };
+
+  let compared = false;
+  for (const o of operations) {
+    const label = `${o.method.toUpperCase()} ${o.path}`;
+    if (!o.body) {
+      if (body?.types.some((t) => !readsNothing(checker, t)))
+        mismatch(label, "sent, and the backend takes no JSON body");
+      continue;
+    }
+    if (o.bodyRequired && (!body || body.mayBeMissing)) {
+      const how = body ? "may be undefined or null" : "not sent";
+      mismatch(label, `${how}, and the backend requires one`);
+    }
+    // The schema as a whole is `(POST /rows)`: apart from the operation's
+    // own line above, so a body both missing and mistyped shows both.
+    for (const type of body?.types ?? []) compare(type, o.body, `(${label})`);
+    compared ||= !!body;
+  }
+  if (operations.length > 0 || !body) return compared;
+
+  for (const type of body.types) {
+    if (readsNothing(checker, type)) continue;
+    const marked = markedSchema(checker, type);
+    if (marked && marked.name in (spec.components?.schemas ?? {})) {
+      compare(type, marked.schema, "@backend");
+      compared = true;
+      continue;
+    }
+    const because = unpairedBecause(request, [], prefix);
+    const outOfSight =
+      request.paths.length === 0 || request.methods.length === 0;
+    into.findings.push({
+      kind: "unpaired",
+      key: `${site} body`,
+      detail: marked
+        ? `@backend names ${marked.name}, which the contract does not have`
+        : outOfSight
+          ? `${because}: give the type of the body it sends a \`/** @backend SchemaName */\` tag`
+          : `${because}: add the route, or tag the body's type if the path is built out of sight`,
+    });
+  }
+  return compared;
 }
 
 // Why a request found no schema to pair with.

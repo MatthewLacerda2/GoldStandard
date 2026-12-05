@@ -81,6 +81,41 @@ def test_contract_keeps_2xx_json_answers_and_the_components_they_reach():
     assert sorted(result["components"]["schemas"]) == ["Row", "Tag"]
 
 
+def test_contract_keeps_json_request_bodies_and_the_components_they_reach():
+    spec = _spec(Tag={"type": "object"}, RowIn={**ROW, "title": "RowIn"})
+    body = {"$ref": "#/components/schemas/RowIn"}
+    spec["paths"]["/rows"]["post"] = {
+        "requestBody": {
+            "required": True,
+            "description": "The row to add.",
+            "content": {"application/json": {"schema": body}},
+        },
+        "responses": {"201": {"content": {"application/json": {"schema": body}}}},
+    }
+    # A form is no JSON body, and a body that may be left out says nothing of it.
+    form = {"content": {"application/x-www-form-urlencoded": {"schema": body}}}
+    spec["paths"]["/rows"]["put"] = {"requestBody": form, "responses": {}}
+    spec["paths"]["/rows"]["patch"] = {
+        "requestBody": {"content": {"application/json": {"schema": body}}},
+        "responses": {},
+    }
+    result = oc.contract(spec)
+    assert result["paths"]["/rows"]["post"]["requestBody"] == {
+        "required": True,
+        "content": {"application/json": {"schema": body}},
+    }
+    assert "requestBody" not in result["paths"]["/rows"]["put"]
+    assert result["paths"]["/rows"]["patch"]["requestBody"] == {
+        "content": {"application/json": {"schema": body}},
+    }
+    # `required` is kept where a body reaches a schema, and only there.
+    schemas = result["components"]["schemas"]
+    assert schemas["RowIn"]["required"] == ["id"]
+    assert "required" not in schemas["Row"]
+    assert oc.shape(ROW, required=True)["required"] == ["id"]
+    assert oc.shape({"required": ["b", "a"]}, required=True) == {"required": ["a", "b"]}
+
+
 def test_render_is_stable_and_sorted():
     spec = _spec(Tag={"type": "object"})
     text = oc.render(spec)

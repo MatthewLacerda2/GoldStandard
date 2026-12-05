@@ -65,19 +65,43 @@ function grownLines(baseline: Baseline, base: ReadonlySet<string>): string[] {
     const old = baseline.renamed.get(line);
     if (!old || !base.has(old) || kept.has(old) || claimed.has(old))
       return true;
-    if (sameField(old) !== sameField(line) || owners.has(ownerOf(old)))
-      return true;
+    if (nameOf(old) !== nameOf(line) || owners.has(ownerOf(old))) return true;
     claimed.add(old);
     return false;
   });
 }
 
-// The kind and the type a line is about: everything before the field.
-const ownerOf = (line: string) => line.slice(0, line.lastIndexOf("."));
+// A line split as its key is built: `kind [file#]rest`. The field is the last
+// dotted name of `rest`'s last word (`Item.name`, `… body RowIn.a`, and
+// `RowIn.c body` for a body's phantom). A key with no field — an operation
+// (`GET /api/v1/items`), a call site, a body as a whole — is owned by all of
+// it and named by `rest`, so a rename can move its file and nothing else.
+function partsOf(line: string): { owner: string; name: string } {
+  const space = line.indexOf(" ");
+  const kind = line.slice(0, space);
+  const key = line.slice(space + 1);
+  const hash = key.indexOf("#");
+  const file = key.slice(0, hash + 1);
+  const rest = key.slice(hash + 1);
+  const words = rest.split(" ");
+  const suffix =
+    words.length > 1 && words.at(-1) === "body" && words.at(-2)!.includes(".")
+      ? ` ${words.pop()}`
+      : "";
+  const last = words.pop()!;
+  const dot = last.lastIndexOf(".");
+  const field = last.slice(dot + 1);
+  if (dot === -1 || field.includes("/") || last.startsWith("/"))
+    return { owner: `${kind} ${key}`, name: `${kind} ${rest}` };
+  const head = [...words, last.slice(0, dot)].join(" ");
+  return { owner: `${kind} ${file}${head}`, name: `${kind} ${field}${suffix}` };
+}
 
-// What a rename keeps: the kind, and the field's own name after the last dot.
-const sameField = (line: string) =>
-  `${line.slice(0, line.indexOf(" "))} ${line.slice(line.lastIndexOf(".") + 1)}`;
+// The kind and what a line is about: everything but the field.
+const ownerOf = (line: string) => partsOf(line).owner;
+
+// What a rename keeps: the kind, and the field's own name.
+const nameOf = (line: string) => partsOf(line).name;
 
 const HEADER = `# The contract gate's baseline (frontend/scripts/check-contract.ts): the
 # findings that stood on the day the gate was born. It only shrinks — a line

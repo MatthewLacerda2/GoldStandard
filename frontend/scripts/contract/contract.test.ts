@@ -106,7 +106,7 @@ describe("pairing a request with its operation", () => {
     );
     const lines = findingsOf(
       files(
-        "a: string; b: string; pos: { lat: number }",
+        "a: string; b: string; pos: { lat: string }",
         READ_A_B.replace("r.b", "r.b + r.pos.lat"),
       ),
       spec,
@@ -428,9 +428,68 @@ describe("what a value is", () => {
   it("follows each field into its own value", () => {
     expect(
       lines(
-        read(`request<Row[]>("/rows")`, "a: string; b: string; pos: string"),
+        read(
+          `request<Row[]>("/rows")`,
+          "a: string; b: string | null; pos: string",
+        ),
       ),
     ).toEqual(["RowOut.pos: read as a scalar, sent as an object"]);
+  });
+
+  it("is red when a scalar is read as another, and green when it is the same", () => {
+    const row = (a: string) =>
+      `a: ${a}; b: string | null; pos: { lat: string }`;
+    expect(lines(read(`request<Row[]>("/rows")`, row("number")))).toEqual([
+      "RowOut.a: read as a number, sent as a string",
+    ]);
+    expect(lines(read(`request<Row[]>("/rows")`, row("boolean")))).toEqual([
+      "RowOut.a: read as a boolean, sent as a string",
+    ]);
+    // A literal union is a string, and a field left optional is no null.
+    expect(read(`request<Row[]>("/rows")`, row(`"x" | "y"`))).toEqual([]);
+    expect(
+      read(`request<Row[]>("/rows")`, row("string") + "; c?: number"),
+    ).toEqual([]);
+  });
+
+  it("is red when null is sent and not read, or read and never sent", () => {
+    const row = (b: string, pos = "{ lat: string }") =>
+      `a: string; b: ${b}; pos: ${pos}`;
+    expect(lines(read(`request<Row[]>("/rows")`, row("string")))).toEqual([
+      "RowOut.b: read as a string, sent as a string or null",
+    ]);
+    expect(
+      lines(
+        read(
+          `request<Row>("/rows/one")`,
+          row("string | null", "{ lat: string } | null"),
+        ),
+      ),
+    ).toEqual(["RowOut.pos: read as an object or null, sent as an object"]);
+  });
+
+  it("reads an integer as a number, and a boolean as a boolean", () => {
+    const flags: OpenApi = specOf(
+      { "/flags": ref("Flags") },
+      {
+        Flags: {
+          type: "object",
+          properties: { n: { type: "integer" }, on: { type: "boolean" } },
+        },
+      },
+    );
+    const findings = collectOf(
+      {
+        "src/lib/api/flags.ts": `
+          import { request } from "./client";
+          export const load = () => request<{ n: number; on: boolean }>("/flags");`,
+        "src/use.ts": `
+          import { load } from "./lib/api/flags";
+          export const show = async () => { const f = await load(); return f.on && f.n; };`,
+      },
+      flags,
+    );
+    expect(findings).toEqual([]);
   });
 
   it("agrees through a null, a branded scalar and a list read as a list", () => {

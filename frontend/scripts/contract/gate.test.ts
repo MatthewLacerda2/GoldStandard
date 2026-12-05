@@ -115,6 +115,40 @@ describe("judge", () => {
     ]);
     expect(grown("unread lib/schemas/b.ts#Route.average_speed")).toEqual([]);
   });
+
+  it("reads a key by how it is built, not at its last dot", () => {
+    const grown = (line: string, old: string) =>
+      judge(
+        found(line),
+        { lines: [line], renamed: new Map([[line, old]]) },
+        {},
+        [old],
+      ).grown;
+    // A body as a whole has no field: its call may move file, never change.
+    const whole = (file: string, fn: string) =>
+      `mismatched lib/api/${file}.ts#${fn} body POST /rows`;
+    expect(grown(whole("b", "save"), whole("a", "save"))).toEqual([]);
+    expect(grown(whole("a", "edit"), whole("a", "save"))).toEqual([
+      whole("a", "edit"),
+    ]);
+    // A body's field, and a body's phantom, keep their field.
+    expect(
+      grown(
+        "unsent lib/api/b.ts#save body RowIn.a",
+        "unsent lib/api/a.ts#save body RowIn.a",
+      ),
+    ).toEqual([]);
+    expect(
+      grown(
+        "phantom lib/schemas/b.ts#RowIn.c body",
+        "phantom lib/schemas/a.ts#RowIn.c",
+      ),
+    ).toEqual(["phantom lib/schemas/b.ts#RowIn.c body"]);
+    // An operation is named by its path, so another path is no rename.
+    expect(
+      grown("mismatched GET /api/v2/items", "mismatched GET /api/v1/items"),
+    ).toEqual(["mismatched GET /api/v2/items"]);
+  });
 });
 
 describe("the baseline file", () => {

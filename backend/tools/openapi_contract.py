@@ -6,16 +6,16 @@ compares the frontend's hand-written types with. It lives under ``frontend/``
 so a backend change that rewrites it also runs the frontend's gates.
 
 It is the part of the app's OpenAPI document that gate reads, and nothing
-else: each path's operations, the schema of each one's 2xx JSON answer, and
-the component schemas those reach, each schema cut to its shape (``SHAPE``:
-its fields, items, members and references). A description, a title, an
-example, a request body or a parameter is not in it, so changing one leaves
-the file alone.
+else: each path's operations, the schema of each one's 2xx JSON answer and of
+its JSON request body, and the component schemas those reach, each schema cut
+to its shape (``SHAPE``: its fields, types, items, members and references,
+and which fields are required where a request body reaches it). A description, a title, an example or a parameter is
+not in it, so changing one leaves the file alone.
 
-``make back-build`` runs ``--check``: an answer whose shape changed without
-the contract being regenerated fails the build, naming the command that
-fixes it. Keys are sorted and two-space indented, so the same app always
-writes the same bytes and a diff reads field by field.
+``make back-build`` runs ``--check``: an answer or a JSON request body whose
+shape changed without the contract being regenerated fails the build, naming
+the command that fixes it. Keys are sorted and two-space indented, so the same
+app always writes the same bytes and a diff reads field by field.
 
 Usage (from ``backend/``)::
 
@@ -39,6 +39,7 @@ SHAPE = (
     "$ref",
     "type",
     "properties",
+    "required",
     "items",
     "prefixItems",
     "additionalProperties",
@@ -47,25 +48,34 @@ SHAPE = (
     "oneOf",
     "allOf",
 )
+# Kept only on a schema a request body reaches, where a field left out is a
+# 422. An answer's is not read (FastAPI writes every field of a response
+# model), and as one list per schema it would turn two branches that each add
+# a field into a merge conflict. Written sorted, so reordering a model's
+# fields leaves it alone.
+REQUIRED = "required"
 REF_PREFIX = "#/components/schemas/"
 
 
-def shape(schema: Any) -> Any:
+def shape(schema: Any, required: bool = False) -> Any:
     """A schema cut to ``SHAPE``, all the way down (``additionalProperties``
-    may be a bare boolean, which stays as it is)."""
+    may be a bare boolean, which stays as it is); ``required`` keeps which
+    fields must be sent."""
     if not isinstance(schema, dict):
         return schema
     out: dict[str, Any] = {}
     for key in SHAPE:
-        if key not in schema:
+        if key not in schema or (key == REQUIRED and not required):
             continue
         value = schema[key]
         if key == "properties":
-            out[key] = {name: shape(field) for name, field in value.items()}
+            out[key] = {name: shape(field, required) for name, field in value.items()}
         elif key in ("anyOf", "oneOf", "allOf", "prefixItems"):
-            out[key] = [shape(member) for member in value]
+            out[key] = [shape(member, required) for member in value]
         elif key in ("items", "additionalProperties", "propertyNames"):
-            out[key] = shape(value)
+            out[key] = shape(value, required)
+        elif key == REQUIRED:
+            out[key] = sorted(value)
         else:
             out[key] = value
     return out
@@ -79,6 +89,21 @@ def _answers(operation: dict[str, Any]) -> dict[str, Any]:
         if code.startswith("2") and schema is not None:
             answers[code] = {"content": {"application/json": {"schema": shape(schema)}}}
     return answers
+
+
+def _body(operation: dict[str, Any]) -> dict[str, Any]:
+    """An operation's JSON request body as its shape, with whether it must be
+    sent; nothing when it takes none (or takes only a form or a file)."""
+    body = operation.get("requestBody", {})
+    schema = body.get("content", {}).get("application/json", {}).get("schema")
+    if schema is None:
+        return {}
+    shaped: dict[str, Any] = {
+        "content": {"application/json": {"schema": shape(schema, required=True)}}
+    }
+    if body.get("required"):
+        shaped["required"] = True
+    return {"requestBody": shaped}
 
 
 def _refs(schema: Any) -> list[str]:
@@ -100,19 +125,32 @@ def contract(spec: dict[str, Any]) -> dict[str, Any]:
     """The part of the app's OpenAPI document the frontend's gate reads."""
     paths: dict[str, Any] = {}
     for path, item in spec.get("paths", {}).items():
-        operations = {m: {"responses": _answers(item[m])} for m in METHODS if m in item}
+        operations = {
+            m: {"responses": _answers(item[m]), **_body(item[m])} for m in METHODS if m in item
+        }
         if operations:
             paths[path] = operations
     components = spec.get("components", {}).get("schemas", {})
-    reached: dict[str, Any] = {}
-    queue = _refs(list(paths.values()))
+    operations = [op for item in paths.values() for op in item.values()]
+    bodies = _reach(components, _refs([op.get("requestBody") for op in operations]))
+    answers = _reach(components, _refs([op["responses"] for op in operations]))
+    reached = {
+        name: shape(components[name], required=name in bodies) for name in sorted(answers | bodies)
+    }
+    return {"paths": paths, "components": {"schemas": reached}}
+
+
+def _reach(components: dict[str, Any], names: list[str]) -> set[str]:
+    """The components these names are, and every one they point at in turn."""
+    reached: set[str] = set()
+    queue = list(names)
     while queue:
         name = queue.pop()
         if name in reached or name not in components:
             continue
-        reached[name] = shape(components[name])
-        queue += _refs(reached[name])
-    return {"paths": paths, "components": {"schemas": reached}}
+        reached.add(name)
+        queue += _refs(shape(components[name]))
+    return reached
 
 
 def render(spec: dict[str, Any]) -> str:
@@ -153,7 +191,8 @@ def main(argv: list[str], spec: dict[str, Any] | None = None, path: Path = CONTR
     if not is_current(spec, path):
         print(
             f"openapi contract: {path.name} is missing or does not match what the endpoints"
-            " answer: an answer's shape (a field, a type, an endpoint) changed without it."
+            " answer and take: a shape (a field, a type, a request body, an endpoint) changed"
+            " without it."
             f" Run `{REGENERATE}` and commit the file; the frontend's contract gate then"
             " judges the change.",
             file=sys.stderr,

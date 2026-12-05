@@ -1,6 +1,7 @@
 // Where the frontend asks the API for JSON: every call of a fetcher of the
 // API client (`request<T>`, `CLIENT` in `config.ts`), the paths it can ask for as far as the code
-// spells them, its methods, and the type it reads the answer as.
+// spells them, its methods, the type it reads the answer as, and the type of
+// the body it sends.
 import ts from "typescript";
 import { DYNAMIC, HTTP_METHODS } from "./openapi";
 import { constInitializer, declarationOf } from "./types";
@@ -17,6 +18,21 @@ export interface Request {
   methods: string[];
   /** What the answer is read as (`T`, awaited). */
   type: ts.Type;
+  /** The JSON body it sends: the `body` of its options, as the code types
+   *  them (a constant, a helper's answer, a spread); none when their type has
+   *  no `body`, or one that is only `undefined`. */
+  body: SentBody | undefined;
+}
+
+interface SentBody {
+  /** Its types without `undefined` and `null`: one, or one per member of a
+   *  union of options that carry one (`{ ...init, method }`, `init` one of
+   *  several shapes). */
+  types: ts.Type[];
+  /** Whether it may be `undefined` or `null`, or an option shape may carry
+   *  none: the client then sends no body, or `null`, which a backend that
+   *  requires one refuses. */
+  mayBeMissing: boolean;
 }
 
 /** The API client: its module's file name, and the functions there that fetch. */
@@ -49,6 +65,7 @@ export function findRequests(
           paths: pathsOf(checker, pathArg),
           methods,
           type,
+          body: initArg && bodyOf(checker, initArg),
         });
       }
     }
@@ -58,6 +75,40 @@ export function findRequests(
     if (!sf.isDeclarationFile && isReaderFile(sf.fileName)) visit(sf);
   }
   return requests;
+}
+
+// The `body` an init carries, read from each shape it may have.
+function bodyOf(
+  checker: ts.TypeChecker,
+  init: ts.Expression,
+): SentBody | undefined {
+  const nothing =
+    ts.TypeFlags.Undefined | ts.TypeFlags.Void | ts.TypeFlags.Null;
+  const members = (t: ts.Type) => (t.isUnion() ? t.types : [t]);
+  const types: ts.Type[] = [];
+  let mayBeMissing = false;
+  const options = checker.getTypeAtLocation(init);
+  // Options typed as nothing say nothing of their body: a body typed as
+  // nothing, never one left out.
+  if (options.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown))
+    return { types: [options], mayBeMissing };
+  for (const shape of members(options)) {
+    const prop = shape.getProperty("body");
+    if (!prop) {
+      mayBeMissing = true;
+      continue;
+    }
+    const declared = checker.getTypeOfSymbolAtLocation(prop, init);
+    if (
+      prop.flags & ts.SymbolFlags.Optional ||
+      members(declared).some((t) => t.flags & nothing)
+    )
+      mayBeMissing = true;
+    const type = checker.getNonNullableType(declared);
+    if (!(type.flags & ts.TypeFlags.Never) && !types.includes(type))
+      types.push(type);
+  }
+  return types.length > 0 ? { types, mayBeMissing } : undefined;
 }
 
 // Whether a call is of one of the client's fetchers, however it was imported.

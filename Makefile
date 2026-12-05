@@ -93,7 +93,7 @@ back-deadcode:
 back-build:
 	cd backend && $(PYTHON) -m tools.openapi_contract --check
 
-# Regenerate frontend/openapi.json after a response model changes.
+# Regenerate frontend/openapi.json after a response or request model changes.
 openapi:
 	cd backend && $(PYTHON) -m tools.openapi_contract --write
 
@@ -138,8 +138,10 @@ front-build:
 front-test:
 	cd frontend && $(BUN) run test
 
-# The frontend's types against frontend/openapi.json: fields unread,
-# undeclared or phantom, and requests it cannot pair with an endpoint.
+# The frontend's types against frontend/openapi.json, answers and request
+# bodies: fields unread, undeclared, unsent or phantom, values mismatched (a
+# kind, a scalar type, null, a required body field left optional), and
+# requests it cannot pair with an endpoint.
 front-contract:
 	cd frontend && $(BUN) run contract
 
