@@ -179,7 +179,8 @@ marked `must-fix` or `suggestion`. Then:
    usually taken now; one that grows the scope is left, with a line saying
    why, or filed when it meets *Issues*' bar. Never a reason to withhold an
    `approve`; what is taken after one is read by a round of its own, on just
-   those commits (step 4).
+   those commits (step 4). That round's own suggestions are left, with a line
+   saying so: only its must-fix findings are answered, so the rounds end.
 3. The gates are re-run (`make backend`, `make frontend` or `make check`), the
    branch pushed, and `CI ok` waited for on the new head. In a stack, the PRs
    above are rebased onto the fix.
