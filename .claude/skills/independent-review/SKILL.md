@@ -68,11 +68,12 @@ already merged (*Catching up on a merged PR*, below).
   still has a shell, so the last two are its instructions, not a lock.
 - **Its description names the PR** (`Independent review of PR #<n>`), so
   `make claude-usage` can tie the review's tokens to it.
-- **Its level is the trigger tool's** (`level:` in its answer): pass it as the
-  `Agent` tool's `effort` and as the `code-review` level in the prompt. When it
-  names none (no trigger hit, or a merged PR, which it cannot judge), pass no
-  `effort`, and the level is the definition's `medium`. The model stays Opus
-  (the agent's definition): this read is the only one the code gets.
+- **Its level is the trigger tool's** (`level:` in its answer), and `high`
+  when it names none (no trigger hit, or a merged PR, which it cannot judge):
+  pass it as the `Agent` tool's `effort` and as the `code-review` level in the
+  prompt. The
+  model stays Opus (the agent's definition): this read is the only one the
+  code gets.
 - **The prompt carries only what an outsider would get:** the PR number, the
   issue it closes, what CI ran green on the head, the steering for the PR's
   nature, and the template below. CI's verdict is a machine's, read from
