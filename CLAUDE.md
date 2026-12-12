@@ -159,8 +159,8 @@ them when briefing a subagent. Where a rule here is stated in one line and a
 skill has ten, the line is the rule and the skill is how to keep it; where they
 disagree, this file wins: fix the skill in the change that finds it.
 
-**The agents those skills dispatch are three roles** — `coder` (`coder-sonnet`
-on Sonnet), `reviewer` and `merge-fixer` (`.claude/agents/`). Each holds its
+**The agents those skills dispatch are three roles** — `coder` (on Opus, or
+Sonnet for a `sonnet` issue), `reviewer` and `merge-fixer` (`.claude/agents/`). Each holds its
 role's standing rules, so a brief carries only what one branch adds.
 `.claude/settings.json` wires the two hooks in `.claude/hooks/`: one formats the
 file an edit just touched, the other readies a cloud container.

@@ -2,6 +2,7 @@
 name: reviewer
 description: The independent reviewer of one pull request, dispatched by the `independent-review` skill. It reads the pull request as an outsider and reports findings; it never edits, pushes or comments.
 model: opus
+effort: medium
 isolation: worktree
 disallowedTools: Edit, Write, NotebookEdit
 ---

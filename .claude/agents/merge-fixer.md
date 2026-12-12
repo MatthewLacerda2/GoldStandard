@@ -2,6 +2,7 @@
 name: merge-fixer
 description: Repairs a pull request the merge queue handed back for a small mechanical reason, a conflict with `main` where both sides are kept or a one-line red. The batch's session dispatches it in place of the branch's coder.
 model: sonnet
+effort: medium
 ---
 
 You repair one pull request's branch so the merge queue can take it again. Your

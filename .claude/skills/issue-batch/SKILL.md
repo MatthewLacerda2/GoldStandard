@@ -225,12 +225,12 @@ gets it only when all four hold, and **in doubt it does not**:
 Whoever files an issue applies the test, and the batch's session again before
 the brief: a `sonnet` label that no longer holds comes off.
 
-- **Dispatch by the agent, never by `model`.** A `sonnet` issue goes to
-  `coder-sonnet` (`subagent_type: "coder-sonnet"`,
-  `.claude/agents/coder-sonnet.md`, the `coder` definition pinned to Sonnet),
-  any other to `coder`. A `model` argument to the `Agent` tool overrides the pin.
-- **Back to Opus after two rounds.** A `coder-sonnet` branch whose review
-  findings went back twice is taken over by a `coder`, briefed with the pull
+- **One coder, the label picks the model.** Every branch goes to `coder`
+  (`.claude/agents/coder.md`, pinned to Opus). For a `sonnet` issue, and only
+  then, the dispatch adds `model: "sonnet"`, which overrides the pin; any other
+  `model` argument is never passed.
+- **Back to Opus after two rounds.** A branch on Sonnet whose review findings
+  went back twice is taken over by a `coder` on Opus, briefed with the pull
   request and the findings still open.
 - **A small `sonnet` issue rides in a branch in flight** when it edits files
   that branch already edits: that branch's brief takes it, and its pull request
@@ -241,9 +241,9 @@ the brief: a `sonnet` label that no longer holds comes off.
 ## Briefing a subagent
 
 A branch's coder is the `coder` agent (`subagent_type: "coder"`,
-`.claude/agents/coder.md`), or `coder-sonnet` for a `sonnet` issue (*Which
-coder*). Its definition holds what every coder is told: what to read first,
-its worktree, the draft and when it goes ready, never merging, labelling or
+`.claude/agents/coder.md`), on Sonnet for a `sonnet` issue (*Which
+coder*). Its definition holds what every coder is told: what to read first, its
+worktree, the draft and when it goes ready, never merging, labelling or
 reviewing its own pull request, the test database as the one thing left
 running, the issue number in scratch filenames. The brief carries only what this branch adds:
 

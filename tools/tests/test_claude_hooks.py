@@ -291,19 +291,6 @@ def fields(text: str) -> dict[str, str]:
     return dict(line.split(": ", 1) for line in text.split("---\n")[1].splitlines())
 
 
-# What a copy of an agent definition may change: what it is called and what runs it.
-OWN_FIELDS = ("name", "description", "model")
-
-
-def drift(base: str, copy: str) -> list[str]:
-    """The fields, and the body, that `copy` changes of `base` beyond [`OWN_FIELDS`]."""
-    old, new = fields(base), fields(copy)
-    keys = sorted((old.keys() | new.keys()) - set(OWN_FIELDS))
-    changed = [key for key in keys if old.get(key) != new.get(key)]
-    body = base.split("---\n", 2)[2] != copy.split("---\n", 2)[2]
-    return changed + (["the body"] if body else [])
-
-
 class Wiring(unittest.TestCase):
     def setUp(self) -> None:
         self.settings = json.loads((CLAUDE / "settings.json").read_text())
@@ -355,22 +342,16 @@ class Wiring(unittest.TestCase):
         for skill in sorted((CLAUDE / "skills").glob("*/SKILL.md")):
             named = set(re.findall(r'subagent_type: "([\w-]+)"', skill.read_text()))
             self.assertLessEqual(named - {"fork"}, defined, skill)
-        self.assertEqual(defined, {"coder", "coder-sonnet", "reviewer", "merge-fixer"})
+        self.assertEqual(defined, {"coder", "reviewer", "merge-fixer"})
 
-    def test_the_sonnet_coder_is_the_coder_on_sonnet(self) -> None:
-        coder, sonnet = (definition(name) for name in ("coder", "coder-sonnet"))
-        self.assertEqual(fields(sonnet)["model"], "sonnet")
-        self.assertEqual(fields(coder)["model"], "opus")
-        why = "coder-sonnet.md is coder.md but for name, description and model: edit both alike"
-        self.assertEqual(drift(coder, sonnet), [], why)
+    def test_every_agent_defaults_to_medium_effort(self) -> None:
+        # A dispatch that needs more passes the `Agent` tool's `effort`.
+        for path in sorted((CLAUDE / "agents").glob("*.md")):
+            self.assertEqual(fields(path.read_text()).get("effort"), "medium", path.name)
 
-    def test_drift_is_what_a_copy_changes_beyond_its_own_three_fields(self) -> None:
-        coder = definition("coder")
-        renamed = coder.replace("name: coder\n", "name: other\n").replace("model: opus", "model: x")
-        self.assertEqual(drift(coder, renamed), [])
-        self.assertEqual(drift(coder, coder.replace("Never merge", "Merge")), ["the body"])
-        isolated = coder.replace("model: opus\n", "model: opus\nisolation: worktree\n")
-        self.assertEqual(drift(coder, isolated), ["isolation"])
+    def test_the_coder_defaults_to_opus(self) -> None:
+        # A `sonnet` issue's coder is this definition with `model: "sonnet"` passed at dispatch.
+        self.assertEqual(fields(definition("coder"))["model"], "opus")
 
     def test_the_reviewer_stays_on_opus(self) -> None:
         # Whatever model the coder ran on, the review of its branch does not.
