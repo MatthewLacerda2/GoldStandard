@@ -268,11 +268,13 @@ A red gate is never handed off as "probably pre-existing": re-run that target on
 (backend/CLAUDE.md) is a signal: Claude runs it locally, only on the code that
 needs it; it is never a score, and it never holds a merge.
 
-## Server-start guardrails
+## Starting services
 
-Do **not** auto-start dev servers, `docker compose up`, or long-running
-processes to "check" something. Use the gates (build/test) to verify. If a human
-needs a running app, ask them to start it.
+Agents may start `docker compose` services. The test database is the usual one:
+`docker compose up -d --wait postgres` whenever a backend gate cannot reach a
+database, left running afterwards (it restarts with the machine, and each
+worktree keeps its own database inside it). A running app is never the proof:
+the gates are. Stop any other service you started when you are done with it.
 
 ## Language & i18n
 

@@ -244,8 +244,8 @@ A branch's coder is the `coder` agent (`subagent_type: "coder"`,
 `.claude/agents/coder.md`), or `coder-sonnet` for a `sonnet` issue (*Which
 coder*). Its definition holds what every coder is told: what to read first,
 its worktree, the draft and when it goes ready, never merging, labelling or
-reviewing its own pull request, nothing long-running, the issue number in
-scratch filenames. The brief carries only what this branch adds:
+reviewing its own pull request, the test database as the one thing left
+running, the issue number in scratch filenames. The brief carries only what this branch adds:
 
 - **The issue**, and the branch's name.
 - The **base commit**, and what has landed recently that it must respect.
@@ -281,8 +281,8 @@ open a box: the later moves its questions to the earlier and closes its own.
 **Everything else is decided, written down, and not waited on** (`CLAUDE.md`,
 *Decisions are written down*). **A human check is never a hold either.** Some
 proof only a person can give: the page in a real browser, how it looks, a flow clicked
-through. Agents do not start the app (`CLAUDE.md`, *Server-start guardrails*), so
-put the check in the pull request as a `- [ ]` checklist under `## For a human`
+through. An agent can start the app (`CLAUDE.md`, *Starting services*) but
+cannot judge it the way a person does, so put the check in the pull request as a `- [ ]` checklist under `## For a human`
 for the user to run later, and carry on. If it turns out broken, that is a bug to
 file and fix, not a reason the batch waited.
 
