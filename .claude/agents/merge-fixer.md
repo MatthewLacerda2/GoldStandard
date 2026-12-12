@@ -30,7 +30,8 @@ resolves.
 - **Leave the pull request alone**: no label, no ready or draft flip, no
   comment. The batch's session took `queue` off before it dispatched you, so
   your push merges nothing: it reads your result, decides whether the
-  resolution owes a review, and puts the label back.
+  resolution owes a review, marks it ready again when CI drafted it back, and
+  puts the label back.
 
 Report each file that conflicted and how you resolved it, the gate you ran, and
 the head you pushed, or why you stopped.

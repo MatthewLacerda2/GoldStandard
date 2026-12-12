@@ -109,12 +109,12 @@ claim is still yours to judge.
 Run the `code-review` skill on the PR at `<level>`, without `--comment` and
 without `--fix`.
 <A later round, instead: "This is round <k>. The last round read <its full
-sha>; the `Review round <k-1>` comment on the PR lists what it found and how
-each finding was answered. Review only what changed since: after checking out
-the head, `git reset --soft <that sha>` leaves exactly those changes staged.
-Run the `code-review` skill at `<level>` on that current diff, without
-`--comment` and without `--fix`, reading the rest of the PR only as context,
-and say whether each must-fix finding of the last round was answered.">
+sha>; its comment on the PR lists what it found and how each finding was
+answered. Review only what changed since, `git diff <that sha>..<the head>`:
+run the `code-review` skill on the PR at `<level>`, without `--comment` and
+without `--fix`, scoped to that range; read the rest of the PR only as context,
+report only what the range adds or breaks, and say whether each must-fix
+finding of the last round was answered.">
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
 whole>.
@@ -172,25 +172,28 @@ marked `must-fix` or `suggestion`. Then:
 2. **Suggestions are the coder's call**, whatever the verdict. One that makes
    the PR better at little cost (a wrong translation, a cheap speed-up) is
    usually taken now; one that grows the scope is left, with a line saying
-   why, or filed when it meets *Issues*' bar. Taking one never calls for
-   another round.
+   why, or filed when it meets *Issues*' bar. Never a reason to withhold an
+   `approve`; what is taken after one is read by a round of its own, on just
+   those commits (step 4).
 3. The gates are re-run (`make backend`, `make frontend` or `make check`), the
    branch pushed, and `CI ok` waited for on the new head. In a stack, the PRs
    above are rebased onto the fix.
-4. **`changes needed`: one PR comment headed `Review round <k>: changes
-   needed`**, whose next line is `Read head: <the full sha the reviewer read>`,
-   listing each finding and what became of it. Then the next round reviews
-   the changes since that head (*Dispatch*). It is not a record: the queue
-   counts none until a round approves.
-5. **`approve`: one PR comment, headed `Independent review`**, lists every
-   round's findings and what became of each: fixed (with the commit), taken,
-   left or declined (with why), or sent to the user. Say so if there were no
-   findings, too. Since no person reads the code, this comment is the record
-   that the review happened. The heading is the comment's first line, alone
-   or with a short note in parentheses (`## Independent review (second
-   round)`), and the next line names the head the findings were answered on,
-   in full: `Reviewed head: <the branch's SHA after step 3's push>`. The merge
-   queue counts the record for that head only, or for a rebase of it that
+4. **`changes needed`, or an `approve` whose suggestions were taken: one PR
+   comment headed `Review round <k>`** (`: changes needed` or `: suggestions
+   taken` after it), whose next line is `Read head: <the full sha the reviewer
+   read>`, listing each finding and what became of it. Then the next round
+   reviews the changes since that head (*Dispatch*). It is not a record: the
+   queue counts none until a round approves the head it read.
+5. **`approve`, with nothing pushed after the head it read: one PR comment,
+   headed `Independent review`**, lists every round's findings and what became
+   of each: fixed (with the commit), taken, left or declined (with why), or
+   sent to the user. Say so if there were no findings, too. Since no person
+   reads the code, this comment is the record that the review happened. The
+   heading is the comment's first line, alone or with a short note in
+   parentheses (`## Independent review (second round)`), and the next line
+   names, in full, the head that round read, which is still the branch's:
+   `Reviewed head: <sha>`. The record vouches only for code a reviewer read.
+   The merge queue counts it for that head only, or for a rebase of it that
    resolved nothing (its tree is exactly the reviewed change replayed onto the
    new base); anything else pushed after it owes a review of the new commits
    and a new record naming the new head. Post it from the PR's author or an
