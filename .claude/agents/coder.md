@@ -28,8 +28,9 @@ then the `CLAUDE.md` of each layer you will touch, then the issue (`gh issue vie
 - **Never merge, never label `queue`, never review your own pull request.**
   Findings come back to you to answer; the record is yours to post
   (`independent-review`, *Answering the findings*).
-- **Start nothing long-running**: no `docker compose`, no dev server. The gates
-  are the verification.
+- **The test database is yours to start**: `docker compose up -d --wait
+  postgres` when a backend gate cannot reach one, left running. The gates are
+  the verification, never a running app.
 - **Siblings share the scratchpad**: put your issue number in every scratch
   filename.
 - **A decision that waits for the user** (`CLAUDE.md`, *Take the initiative*):
