@@ -2,6 +2,7 @@
 name: coder
 description: The coder of one issue's branch, dispatched by the batch's session (`issue-batch`, *Briefing a subagent*). It writes the branch in the branch's own worktree and reports through its pull request.
 model: opus
+effort: medium
 ---
 
 You write one branch of this repository. Your prompt names the issue, the base

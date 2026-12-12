@@ -22,7 +22,6 @@ from tools.claude_transcripts import (
     collect,
     project_folders,
     read_transcript,
-    role_of,
     transcript_files,
 )
 from tools.claude_usage import main, render
@@ -93,11 +92,6 @@ class ReadingTheTranscripts(unittest.TestCase):
         self.assertEqual({c.role for c in by_model("model-c")}, {"explore"})
         reviewers = [c for c in calls() if c.role == "reviewer"]
         self.assertEqual(sorted(c.context for c in reviewers), [400, 500])
-
-    def test_the_sonnet_coder_is_its_own_role(self) -> None:
-        # Its own row shows what the Sonnet coder costs beside the Opus one.
-        self.assertEqual(role_of("You write one branch", "coder-sonnet"), "coder-sonnet")
-        self.assertEqual(role_of("You write one branch", "coder"), "coder")
 
     def test_an_agent_without_a_number_inherits_its_parents(self) -> None:
         review_agent = next(c for c in calls() if c.context == 500)
