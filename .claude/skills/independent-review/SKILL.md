@@ -86,7 +86,8 @@ already merged (*Catching up on a merged PR*, below).
 - **A later round reviews only the changes since the last one read** (the
   template's last paragraph), not the whole PR again. When that head is no
   longer an ancestor of the current one (`git merge-base --is-ancestor`; the
-  branch was rebased between rounds), the round reads the whole PR.
+  branch was rebased between rounds), the round reads the whole PR. The last
+  round's findings are no bias: they come from a reviewer, not the coder.
 - **One reviewer per PR**, all dispatched in the same message when there are
   several. A stacked PR is reviewed on its own diff (`gh pr diff` compares
   against its base); say so in the prompt, so the reviewer does not report the
@@ -112,9 +113,11 @@ without `--fix`.
 sha>; its comment on the PR lists what it found and how each finding was
 answered. Review only what changed since, `git diff <that sha>..<the head>`:
 run the `code-review` skill on the PR at `<level>`, without `--comment` and
-without `--fix`, scoped to that range; read the rest of the PR only as context,
-report only what the range adds or breaks, and say whether each must-fix
-finding of the last round was answered.">
+without `--fix`, scoped to that range; read the rest of the PR only as context.
+Answer two questions: does each must-fix finding of the last round stand
+fixed, and did these commits make a new problem? Older code counts only when
+these commits make a defect in it reachable or worse, and what an earlier
+round passed or dropped is not raised again.">
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
 whole>.
