@@ -23,6 +23,8 @@ GITHUB = Path(__file__).resolve().parents[2] / ".github"
 WORKFLOW = GITHUB / "workflows" / "ci.yml"
 RULESET = GITHUB / "rulesets" / "main.json"
 OK_JOB = "ok"
+# Runs after `CI ok` fails, so `CI ok` cannot need it.
+DRAFT_JOB = "draft-on-red"
 
 
 def jobs(text: str) -> dict[str, str]:
@@ -43,7 +45,9 @@ class CiOk(unittest.TestCase):
         needs = re.search(r"^    needs: \[(.*)\]$", block, flags=re.MULTILINE)
         self.assertIsNotNone(needs, "`CI ok` must list its needs as [a, b]")
         listed = {name.strip() for name in needs.group(1).split(",")}
-        self.assertEqual(listed, set(self.jobs) - {OK_JOB})
+        after = {name for name, text in self.jobs.items() if f"    needs: [{OK_JOB}]" in text}
+        self.assertEqual(after, {DRAFT_JOB}, "only the draft-back job may run after `CI ok`")
+        self.assertEqual(listed, set(self.jobs) - {OK_JOB} - after)
 
     def test_the_ruleset_requires_ci_ok_by_its_name(self) -> None:
         # Renaming the job, or the context in the ruleset, unguards `main`.
@@ -107,7 +111,9 @@ class CiOk(unittest.TestCase):
         }
         self.assertEqual(apps, {owed.JOB.app})
 
-    def test_regression_runs_the_pull_requests_code_with_a_read_only_token(self) -> None:
+    def test_regression_runs_the_pull_requests_code_with_a_read_only_token(
+        self,
+    ) -> None:
         # `plan` runs the pull request's own Makefile and tools/regression.py
         # with the token; the step that runs its tests gets none.
         block = self.jobs["regression"]
@@ -118,6 +124,22 @@ class CiOk(unittest.TestCase):
         token = re.compile(r"^\s+[\w-]+: .*\b(?:github\.token|secrets\.)", re.MULTILINE)
         tokened = [step.splitlines()[0] for step in steps if token.search(step)]
         self.assertEqual(tokened, ["name: Does this pull request owe a regression test?"])
+
+    def test_a_red_pull_request_goes_back_to_draft_only_when_ci_ok_failed(self) -> None:
+        condition = re.search(r"^    if: (.+)$", self.jobs[DRAFT_JOB], flags=re.MULTILINE)
+        for part in (
+            "always()",
+            "github.event_name == 'pull_request'",
+            "needs.ok.result == 'failure'",
+        ):
+            self.assertIn(part, condition.group(1))
+
+    def test_the_draft_back_job_runs_no_code_from_the_pull_request(self) -> None:
+        # It holds a token that writes: no checkout, no action, only `gh`.
+        block = self.jobs[DRAFT_JOB]
+        self.assertIn("contents: write", block)
+        self.assertNotRegex(block, r"(?m)^\s+(- )?uses:")
+        self.assertNotIn("make ", block)
 
 
 class EveryReadyPullRequestGetsARun(unittest.TestCase):

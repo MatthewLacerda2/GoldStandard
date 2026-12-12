@@ -275,3 +275,57 @@ jobs:
             echo "::error::CI is not ok: a job failed or was cancelled."
             exit 1
           fi
+
+  # A ready pull request whose run failed goes back to draft, with one comment
+  # naming the jobs that failed and the run that holds their logs: ready claims
+  # the code is finished and checked, and a red run says it is not. Its coder
+  # reads the comment, fixes, pushes, and marks it ready again, which brings a
+  # new run. It runs after `CI ok`, so `CI ok` cannot need it.
+  #
+  # Only on the run that judged the pull request's current head: a run a newer
+  # push cancelled reports red on a commit that is no longer the head, and a
+  # job that was only cancelled failed nothing. Converting to draft needs
+  # `contents: write` besides `pull-requests: write` (the GraphQL mutation
+  # refuses the token without it). That grant is safe because this job checks
+  # nothing out and runs no code from the pull request, only `gh` on fixed
+  # arguments; a pull request from a fork gets a read-only token anyway, and
+  # this job then fails on its own, which `CI ok` never waits for.
+  draft-on-red:
+    needs: [ok]
+    if: ${{ always() && github.event_name == 'pull_request' && needs.ok.result == 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Back to draft, naming what failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_ID: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          read -r head draft < <(gh pr view "$PR" --json headRefOid,isDraft -q '"\(.headRefOid) \(.isDraft)"')
+          if [ "$head" != "$HEAD_SHA" ] || [ "$draft" = true ]; then
+            echo "The head moved on, or the pull request is already a draft: nothing to do."
+            exit 0
+          fi
+          failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs" \
+            -q '.jobs[] | select(.conclusion == "failure" and .name != "CI ok") | "- `\(.name)`"')
+          if [ -z "$failed" ]; then
+            echo "No job failed (only cancelled ones): nothing to do."
+            exit 0
+          fi
+          gh pr ready "$PR" --undo
+          gh pr comment "$PR" --body-file - <<BODY
+          ## CI failed: back to draft
+
+          CI failed on \`$HEAD_SHA\`, so this pull request is a draft again. Failed:
+
+          $failed
+
+          Logs: $RUN_URL (or \`gh run view $RUN_ID --log-failed\`). Fix it, push, then mark it ready again for a new run.
+          BODY

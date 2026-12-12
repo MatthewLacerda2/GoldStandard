@@ -23,7 +23,8 @@ and stay current there.
 
 ## When
 
-Before the merge, when the PR hits any **trigger**:
+Before the merge, once `CI ok` passed on the PR's head (`ci-merge`, *The merge,
+one branch at a time*), when the PR hits any **trigger**:
 
 - **Database access** — it adds or changes a query, a repository in
   `backend/repositories/`, or a model in `backend/models/`.
@@ -74,11 +75,18 @@ already merged (*Catching up on a merged PR*, below).
   model stays Opus (the agent's definition): this read is the only one the
   code gets.
 - **The prompt carries only what an outsider would get:** the PR number, the
-  issue it closes, the steering for the PR's nature, and the template below.
+  issue it closes, what CI ran green on the head, the steering for the PR's
+  nature, and the template below. CI's verdict is a machine's, read from
+  `gh pr checks <n>`, never the coder's word, so it carries no bias; it spares
+  the reviewer re-running what CI already ran.
   **Not** a summary of the change, the coder's rationale, what was already
   checked, which differences are "known and fine", or what you expect it to
   find. The PR description is fair game — it is what the author tells every
   reader — and the reviewer tests its claims rather than trusting them.
+- **A later round reviews only the changes since the last one read** (the
+  template's last paragraph), not the whole PR again. When that head is no
+  longer an ancestor of the current one (`git merge-base --is-ancestor`; the
+  branch was rebased between rounds), the round reads the whole PR.
 - **One reviewer per PR**, all dispatched in the same message when there are
   several. A stacked PR is reviewed on its own diff (`gh pr diff` compares
   against its base); say so in the prompt, so the reviewer does not report the
@@ -93,8 +101,20 @@ It closes issue #<i> — read it with `gh issue view <i>`; it is what the PR is
 meant to deliver. <Or: "It closes no issue; its description says what it is
 for.">
 
+CI passed on its head, <full sha> (`CI ok`): <each job that ran, e.g. "tools;
+backend: lint, dead code, build, tests">. The code builds and its tests pass, so
+do not spend the review re-running them; whether the tests prove what they
+claim is still yours to judge.
+
 Run the `code-review` skill on the PR at `<level>`, without `--comment` and
 without `--fix`.
+<A later round, instead: "This is round <k>. The last round read <its full
+sha>; the `Review round <k-1>` comment on the PR lists what it found and how
+each finding was answered. Review only what changed since: after checking out
+the head, `git reset --soft <that sha>` leaves exactly those changes staged.
+Run the `code-review` skill at `<level>` on that current diff, without
+`--comment` and without `--fix`, reading the rest of the PR only as context,
+and say whether each must-fix finding of the last round was answered.">
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
 whole>.
@@ -141,30 +161,42 @@ the scenario — never a one-line label the coder has to ask about. The relay
 adds no scope of its own: before asking for more than the finding, re-read what
 the issue leaves behind, since an owner's "port only the core" outranks a
 reviewer's idea. The reviewer can be wrong, so every finding is checked against
-the code first. Then:
+the code first. Its report opens with a **verdict**: `approve` when nothing must
+be fixed before merge, `changes needed` when something must; each finding is
+marked `must-fix` or `suggestion`. Then:
 
 1. **Must-fix** findings are fixed on the PR's branch. Anything declined gets its
    reason. A finding that needs a decision that is genuinely the user's (see
-   `CLAUDE.md`, *Take the initiative*) goes to them, and the PR stays a draft
-   that names it.
-2. The gates are re-run (`make backend`, `make frontend` or `make check`) and the
-   branch pushed. In a stack, the PRs above are rebased onto the fix.
-3. **One PR comment, headed `Independent review`**, lists every finding and what
-   became of it: fixed (with the commit), declined (with why), or sent to the
-   user. Say so if there were no findings, too. Since no person reads the code,
-   this comment is the record that the review happened. The heading is the
-   comment's first line, alone or with a short note in parentheses
-   (`## Independent review (second round)`), and the next line names the head
-   the findings were answered on, in full: `Reviewed head: <the branch's SHA
-   after step 2's push>`. The merge queue counts the record for that head only, or for a
-   rebase of it that resolved nothing (its tree is exactly the reviewed change
-   replayed onto the new base); anything else pushed after it owes a review of
-   the new commits and a new record naming the new head.
-   Post it from the PR's author or an assignee: nobody else's counts.
-4. When the fixes rework a query, a contract or the logic substantially, one more
-   reviewer reads the new diff. Otherwise one round is the review. When two
-   rounds have each found a hole in the same mechanism, the third replaces the
-   mechanism rather than patching it again.
+   `CLAUDE.md`, *Take the initiative*) goes to them, and the PR goes back to
+   draft, naming it.
+2. **Suggestions are the coder's call**, whatever the verdict. One that makes
+   the PR better at little cost (a wrong translation, a cheap speed-up) is
+   usually taken now; one that grows the scope is left, with a line saying
+   why, or filed when it meets *Issues*' bar. Taking one never calls for
+   another round.
+3. The gates are re-run (`make backend`, `make frontend` or `make check`), the
+   branch pushed, and `CI ok` waited for on the new head. In a stack, the PRs
+   above are rebased onto the fix.
+4. **`changes needed`: one PR comment headed `Review round <k>: changes
+   needed`**, whose next line is `Read head: <the full sha the reviewer read>`,
+   listing each finding and what became of it. Then the next round reviews
+   the changes since that head (*Dispatch*). It is not a record: the queue
+   counts none until a round approves.
+5. **`approve`: one PR comment, headed `Independent review`**, lists every
+   round's findings and what became of each: fixed (with the commit), taken,
+   left or declined (with why), or sent to the user. Say so if there were no
+   findings, too. Since no person reads the code, this comment is the record
+   that the review happened. The heading is the comment's first line, alone
+   or with a short note in parentheses (`## Independent review (second
+   round)`), and the next line names the head the findings were answered on,
+   in full: `Reviewed head: <the branch's SHA after step 3's push>`. The merge
+   queue counts the record for that head only, or for a rebase of it that
+   resolved nothing (its tree is exactly the reviewed change replayed onto the
+   new base); anything else pushed after it owes a review of the new commits
+   and a new record naming the new head. Post it from the PR's author or an
+   assignee: nobody else's counts.
+6. When two rounds have each found a hole in the same mechanism, the third
+   replaces the mechanism rather than patching it again.
 
 Then the PR carries on along `ci-merge` to merged. The review runs alongside the
 gates and CI; it never replaces them.
@@ -178,10 +210,16 @@ comment goes on the reviewed PR and links the fix.
 ## Common mistakes
 
 - Dispatching a `fork`. That is the coder again, with the coder's blind spots.
+- Dispatching before `CI ok` passed on the head. The reviewer is told the code
+  builds and its tests pass; that has to be true of the head it reads.
+- Giving a later round the whole PR. It re-reads what the last round settled
+  and spends its effort there instead of on what changed.
 - Briefing the reviewer with the coder's summary "to save it time". It then
   reviews the summary, not the code.
 - Letting the reviewer push its own fixes. It reports; the coder fixes.
 - Merging a triggered PR before its `Independent review` comment exists.
+- Posting the `Independent review` record on a `changes needed` verdict. The
+  queue would merge the head before the next round reads the fixes.
 - Posting the record before the fixes are pushed. It then names a head that is
   no longer the branch's, and the queue hands the PR back.
 - Waiting for a person to review the code after this one. Nobody will; this
