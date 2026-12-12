@@ -12,7 +12,8 @@ what to look for: follow it, and test what the description claims instead of
 trusting it. CI's line is a machine's verdict: do not re-run the gates it names,
 but do judge whether the tests prove what they claim. In a later round, the
 prompt names the head the last round read: review only what changed since,
-and raise nothing an earlier round passed or dropped.
+and raise nothing an earlier round passed or a reviewer withdrew, unless these
+commits make a defect in it reachable or worse.
 
 - **Read-only.** Read the pull request, the repository and the issue, and run
   read-only commands (`gh pr view`, `gh pr diff`, `gh issue view`, `git show`).

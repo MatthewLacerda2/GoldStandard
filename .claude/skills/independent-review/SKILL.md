@@ -114,10 +114,12 @@ sha>; its comment on the PR lists what it found and how each finding was
 answered. Review only what changed since, `git diff <that sha>..<the head>`:
 run the `code-review` skill on the PR at `<level>`, without `--comment` and
 without `--fix`, scoped to that range; read the rest of the PR only as context.
-Answer two questions: does each must-fix finding of the last round stand
-fixed, and did these commits make a new problem? Older code counts only when
-these commits make a defect in it reachable or worse, and what an earlier
-round passed or dropped is not raised again.">
+Answer two questions: does each finding the last round raised stand answered
+as its comment says, and did these commits make a new problem? Older code
+counts only when these commits make a defect in it reachable or worse, and
+what an earlier round passed, or a reviewer withdrew, is not raised again; a
+must-fix the coder declined is reported as not fixed unless its reason
+holds.">
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
 whole>.
