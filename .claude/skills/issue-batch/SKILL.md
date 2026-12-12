@@ -262,7 +262,8 @@ red, goes to the `merge-fixer` agent instead (`.claude/agents/merge-fixer.md`):
 it runs on a cheaper model and stops when the fix is not mechanical. **Take `queue` off first**
 (`gh api -X DELETE repos/{owner}/{repo}/issues/N/labels/queue`): a hand-back is
 not a removal, and the queue would merge the fixer's push the moment CI is
-green. After it pushes, read what it resolved, then put the label back: a
+green. After it pushes, read what it resolved, mark it ready again when CI
+drafted it back (a draft's push runs nothing), then put the label back: a
 resolution that did more than keep both sides owes the review a look first
 (`independent-review`, *Answering the findings*).
 

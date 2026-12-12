@@ -22,7 +22,9 @@ flight at once.
   batch it merges the moment CI is green, so a temporary test loop readied for
   a run merges with the loop still in it. The no-drift rule is what makes this
   cheap here — the local gates *are* the CI targets, so the proof on a draft is
-  `make check`, run locally.
+  `make check`, run locally. Finished is the coder's claim; CI checks it, and
+  a triggered pull request's review comes once CI is green (*The merge, one
+  branch at a time*), with the queue holding it until the review's record.
 - **A check only a person can run goes under `## For a human`**, as unticked
   `- [ ]` items. Finished does not wait for it (`CLAUDE.md`, *Pull Requests*),
   so the description is where it waits instead, and that one heading is how
@@ -73,6 +75,12 @@ workflows is a change here.
   it ready: a push that lands as the pull request turns ready starts a draft's
   skipped run in the same concurrency group, which can cancel the real one and
   leave the head with no `CI ok`.
+- **A red run sends a ready pull request back to draft.** The `draft-on-red`
+  job, after `CI ok`, converts it and comments `## CI failed: back to draft`
+  with the jobs that failed and the run's link (`gh run view <id>
+  --log-failed` reads them). Only for the run of the current head: a run a
+  newer push cancelled changes nothing. A fork's pull request gets a
+  read-only token, so there the job fails and the pull request stays ready.
 - **A merge to `main` takes about a minute to reach other pull requests.**
   GitHub rebuilds each one's merge commit after `main` moves; a run started in
   that minute still tests the old `main`.
@@ -93,12 +101,14 @@ workflows is a change here.
 
 1. `git fetch origin && git rebase origin/main` in the branch's worktree, then
    push with `--force-with-lease`.
-2. **Independent review, when a trigger hits.** Invoke the `independent-review`
-   skill: it names the triggers, dispatches the unbiased reviewer, and says how
-   the coder answers. It runs on the **draft**, before step 3: findings are part
-   of being finished, and ready means finished. A pull request that hits no
-   trigger skips this step.
-3. **Mark it ready.** That is what starts CI.
+2. **Mark it ready**, once `make check` is green. That is what starts CI. A red
+   run sends it back to draft with the failures named: fix, push, ready again.
+3. **Independent review, when a trigger hits**, once `CI ok` passed on the
+   head: invoke the `independent-review` skill. It names the triggers,
+   dispatches the unbiased reviewer, who is told what CI ran green, and says
+   how the coder answers. The review comes after CI so the reviewer never
+   spends its read on code that does not build or pass its tests. A pull
+   request that hits no trigger skips this step.
 4. **Label it `queue`, once merging is approved.** `CLAUDE.md`, *Pull
    Requests*, says when: in a batch, starting the batch was the approval; in a
    conversation, the user's word; a dependency-only update needs neither.
@@ -162,7 +172,9 @@ merges on its own.
 - **A red `CI ok`, or a conflict its rebase stopped on** (the paths are named):
   back to the coder, or to the `merge-fixer` agent when the fix is mechanical
   (*Rebasing*; `issue-batch`, *Briefing a subagent*, takes the label off
-  first). The fix is a push; the queue takes the new head.
+  first). When CI drafted it back, a push runs nothing: whoever pushes the
+  fix marks it ready again (the session, after a `merge-fixer`'s push). The
+  queue takes the new head.
 - **No `CI ok` on the head**, or a skipped one: absent is not green. Mark it
   draft and ready again, or push, to get a run.
 - **The review lane**: no `Independent review` record, or one naming another
@@ -189,10 +201,12 @@ something was handed back, 3 GitHub, the network or the machine failed (run it
 again, once what its `stopped:` line names is fixed: when `main` changed the
 queue's own code, bring the checkout up to `origin/main` first), 4 another queue holds this clone's lock, 5 the credentials were refused.
 
-## A red ready pull request stays ready
+## A red pull request goes back to draft
 
-It is fixed forward in the next commit, never quietly drafted back. Draft is for
-work that is genuinely unfinished, blocked, or handed over.
+CI does it (*CI as it runs today*), so a ready pull request always means one
+whose head CI has not found wrong. Read the comment, fix forward in the next
+commit, push, and mark it ready again: a draft's push runs nothing. Beyond
+that, draft is for work that is genuinely unfinished, blocked, or handed over.
 
 ## Rebasing
 

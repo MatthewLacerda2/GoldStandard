@@ -65,8 +65,9 @@ routes/pages  →  lib/api/<domain>.ts  →  lib/api/client.ts (the one place au
 - **One check says CI passed.** `.github/workflows/ci.yml` runs on every ready
   pull request and every push to `main`, skips the layers a change did not
   touch (`tools/ci_paths.py` holds the list, `tools/layer_reads.py` checks
-  it), and ends in a `CI ok` job that passes only when every other job passed
-  or was skipped by design.
+  it), and ends in a `CI ok` job that passes only when every job before it
+  passed or was skipped by design. A ready pull request whose run fails goes
+  back to draft, with a comment naming the jobs that failed.
 - **What an agent loads stays small (docs lint):** a `CLAUDE.md` is at most
   300 lines, a skill's Markdown 500 and its code 400; a skill's frontmatter
   carries the `name` and `description` it needs to load; a long reference page

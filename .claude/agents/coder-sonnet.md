@@ -20,9 +20,11 @@ then the `CLAUDE.md` of each layer you will touch, then the issue (`gh issue vie
   number.
 - **Ready means finished.** `make check` is green, or the gate this machine
   cannot run is named in the pull request with the CI job that answers for it.
-  When the change, committed, hits a review trigger (`python3.14 -m
-  tools.review_triggers`), leave it a draft and say so: the
-  batch's session runs the review, and ready waits for its findings answered.
+  Mark it ready then: CI runs, and a red run drafts it back with the failed
+  jobs named in a comment, for you to fix and ready again. When the change hits
+  a review trigger (`python3.14 -m tools.review_triggers`), say so: the batch's
+  session runs the review once CI is green, and the queue holds the pull
+  request until its findings are answered.
 - **Never merge, never label `queue`, never review your own pull request.**
   Findings come back to you to answer; the record is yours to post
   (`independent-review`, *Answering the findings*).
