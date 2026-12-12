@@ -172,9 +172,9 @@ merges on its own.
 - **A red `CI ok`, or a conflict its rebase stopped on** (the paths are named):
   back to the coder, or to the `merge-fixer` agent when the fix is mechanical
   (*Rebasing*; `issue-batch`, *Briefing a subagent*, takes the label off
-  first). CI drafted it back, and a draft's push runs nothing: whoever
-  pushes the fix marks it ready again (the session, after a `merge-fixer`'s
-  push), and the queue takes the new head.
+  first). When CI drafted it back, a push runs nothing: whoever pushes the
+  fix marks it ready again (the session, after a `merge-fixer`'s push). The
+  queue takes the new head.
 - **No `CI ok` on the head**, or a skipped one: absent is not green. Mark it
   draft and ready again, or push, to get a run.
 - **The review lane**: no `Independent review` record, or one naming another

@@ -3,8 +3,9 @@ name: CI
 # Every ready pull request and every push to `main` gets a run, and every run
 # ends in **`CI ok`**: the one check the `main` ruleset requires (README,
 # "Protecting main"). It passes only when every job before it passed or was
-# skipped by design (`draft-on-red`, the last job, runs after it). A required check that never reports leaves a pull request
-# pending forever, so this workflow has no `paths:` filter.
+# skipped by design (`draft-on-red`, the last job, runs after it). A required
+# check that never reports leaves a pull request pending forever, so this
+# workflow has no `paths:` filter.
 #
 # What a change skips is the **jobs**. The first one, `changes`, diffs the
 # change and asks `tools/ci_paths.py`, which holds the one path list:
