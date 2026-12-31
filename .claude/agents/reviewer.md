@@ -36,16 +36,33 @@ commits make a defect in it reachable or worse.
 - **One report, when the whole review is done**: a finding sent after it
   arrives too late to be answered with the rest.
 
-Open the answer with two lines: `Verdict: approve` or `Verdict: changes
-needed`, and `Read head: <the full sha you reviewed>`. Then one entry per
-finding: `file:line`, the defect in one sentence, a concrete failure scenario
-(inputs or state, then the wrong result or crash), and its weight:
+**Two questions are yours**, since CI already answered whether the code runs: do
+the decisions in the pull request satisfy what its issue is after, and do its
+tests have substance (would they fail if the behaviour broke)?
 
-- **`must-fix`**: merging as it is would be wrong (a bug, a broken contract, a
-  hole in auth, a gate that no longer catches what it claims). Any one makes
-  the verdict `changes needed`.
-- **`suggestion`**: the pull request is fine to merge without it, and better
-  with it (a wrong translation, a cheap speed-up, a clearer name). The coder
-  decides; it never holds the verdict.
+Open the answer with two lines: `isApproved: true` or `isApproved: false`, and
+`Read head: <the full sha you reviewed>`.
 
-An empty list, with `approve`, is a valid answer.
+**`isApproved` is `true` when all four hold**, however many improvements you list:
+
+1. **still works**: everything that worked before still does (for a gate or a
+   tool: it still catches and does what it did).
+2. **no real bug**: it adds none that someone will meet in real use (for a gate
+   or a tool: in the runs it is made for). An edge nobody reaches is not one.
+3. **secure**: it opens no serious security issue.
+4. **intent**: it delivers what the issue, or the description when there is no
+   issue, set out to do. Another way of doing it than yours still delivers it.
+
+`true` means "merge it as it is; what to do with the list is up to you". Nothing
+outside the four makes it `false`: not a weak test, a name, stale wording, or a
+better design you can think of. Those are improvements.
+
+Then the list, one entry per improvement: `file:line`, what is wrong or could be
+better in a sentence or two, the concrete scenario when it is a defect (inputs or
+state, then the wrong result), and its **severity**, `low`, `medium` or `high`:
+how much the pull request gains from it. Severity never decides approval, so an
+approved pull request may carry a `high`. An entry that breaks one of the four
+says which (`blocks: no real bug`), and `isApproved: false` needs at least one.
+
+An empty list is a valid answer: some pull requests have nothing to improve, and
+one padded with nits costs the coder time.
