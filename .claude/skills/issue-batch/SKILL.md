@@ -229,8 +229,8 @@ the brief: a `sonnet` label that no longer holds comes off.
   (`.claude/agents/coder.md`, pinned to Opus). For a `sonnet` issue, and only
   then, the dispatch adds `model: "sonnet"`, which overrides the pin; any other
   `model` argument is never passed.
-- **Back to Opus after two rounds.** A branch on Sonnet whose review findings
-  went back twice is taken over by a `coder` on Opus, briefed with the pull
+- **Back to Opus after two rounds.** A branch on Sonnet whose review came back
+  not approved twice is taken over by a `coder` on Opus, briefed with the pull
   request and the findings still open.
 - **A small `sonnet` issue rides in a branch in flight** when it edits files
   that branch already edits: that branch's brief takes it, and its pull request

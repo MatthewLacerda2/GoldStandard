@@ -104,8 +104,12 @@ for.">
 
 CI passed on its head, <full sha> (`CI ok`): <each job that ran, e.g. "tools;
 backend: lint, dead code, build, tests">. The code builds and its tests pass, so
-do not spend the review re-running them; whether the tests prove what they
-claim is still yours to judge.
+do not spend the review re-running them. Judge what CI cannot: whether the tests
+have substance, and whether the decisions here satisfy the issue's intent.
+Approve it (`isApproved: true`) when what worked still works, no bug someone
+will meet in real use came in, no serious security issue did, and the intent is
+delivered. Anything else you would improve goes in the list with its severity
+and does not hold the approval; an empty list is fine.
 
 Run the `code-review` skill on the PR at `<level>`, without `--comment` and
 without `--fix`.
@@ -118,7 +122,7 @@ Answer two questions: does each finding the last round raised stand answered
 as its comment says, and did these commits make a new problem? Older code
 counts only when these commits make a defect in it reachable or worse, and
 what an earlier round passed, or a reviewer withdrew, is not raised again; a
-must-fix the coder declined is reported as not fixed unless its reason
+blocker the coder declined is reported as not fixed unless its reason
 holds.">
 
 Look especially for: <the steering list for each trigger the PR hits, pasted
@@ -166,31 +170,33 @@ the scenario — never a one-line label the coder has to ask about. The relay
 adds no scope of its own: before asking for more than the finding, re-read what
 the issue leaves behind, since an owner's "port only the core" outranks a
 reviewer's idea. The reviewer can be wrong, so every finding is checked against
-the code first. Its report opens with a **verdict**: `approve` when nothing must
-be fixed before merge, `changes needed` when something must; each finding is
-marked `must-fix` or `suggestion`. Then:
+the code first. Its report opens with **`isApproved`**, which is `false` only when
+the PR fails one of the four conditions in `reviewer.md`. The findings follow,
+each with a severity (`low`, `medium`, `high`), and those that hold the approval
+are marked `blocks:`. Then:
 
-1. **Must-fix** findings are fixed on the PR's branch. Anything declined gets its
+1. **Blockers** are fixed on the PR's branch. Anything declined gets its
    reason. A finding that needs a decision that is genuinely the user's (see
    `CLAUDE.md`, *Take the initiative*) goes to them, and the PR goes back to
    draft, naming it.
-2. **Suggestions are the coder's call**, whatever the verdict. One that makes
-   the PR better at little cost (a wrong translation, a cheap speed-up) is
-   usually taken now; one that grows the scope is left, with a line saying
-   why, or filed when it meets *Issues*' bar. Never a reason to withhold an
-   `approve`; what is taken after one is read by a round of its own, on just
-   those commits (step 4). That round's own suggestions are left, with a line
-   saying so: only its must-fix findings are answered, so the rounds end.
+2. **Everything else is the coder's call**, whatever its severity: take it,
+   file it when it meets *Issues*' bar, or leave it with a line saying why. **An
+   approved PR merges as it is by default**, because what is taken after an
+   approval is read by a round of its own, on just those commits (step 4): take
+   only what is worth that round. On a PR that is not approved a round is coming
+   anyway, so the cheap ones are taken along with the blockers. Once a round
+   has read improvements taken after an approval, the improvements it lists are
+   left, with a line saying so: only its blockers are answered, so the rounds end.
 3. The gates are re-run (`make backend`, `make frontend` or `make check`), the
    branch pushed, and `CI ok` waited for on the new head. In a stack, the PRs
    above are rebased onto the fix.
-4. **`changes needed`, or an `approve` whose suggestions were taken: one PR
-   comment headed `Review round <k>`** (`: changes needed` or `: suggestions
+4. **Not approved, or approved with improvements taken: one PR
+   comment headed `Review round <k>`** (`: not approved` or `: improvements
    taken` after it), whose next line is `Read head: <the full sha the reviewer
    read>`, listing each finding and what became of it. Then the next round
    reviews the changes since that head (*Dispatch*). It is not a record: the
    queue counts none until a round approves the head it read.
-5. **`approve`, with nothing pushed after the head it read: one PR comment,
+5. **Approved, with nothing pushed after the head it read: one PR comment,
    headed `Independent review`**, lists every round's findings and what became
    of each: fixed (with the commit), taken, left or declined (with why), or
    sent to the user. Say so if there were no findings, too. Since no person
@@ -227,8 +233,10 @@ comment goes on the reviewed PR and links the fix.
   reviews the summary, not the code.
 - Letting the reviewer push its own fixes. It reports; the coder fixes.
 - Merging a triggered PR before its `Independent review` comment exists.
-- Posting the `Independent review` record on a `changes needed` verdict. The
+- Posting the `Independent review` record when `isApproved` is `false`. The
   queue would merge the head before the next round reads the fixes.
+- Taking every improvement on an approved PR. Each batch costs a push, a CI run
+  and a round; approved means it can merge now.
 - Posting the record before the fixes are pushed. It then names a head that is
   no longer the branch's, and the queue hands the PR back.
 - Waiting for a person to review the code after this one. Nobody will; this
